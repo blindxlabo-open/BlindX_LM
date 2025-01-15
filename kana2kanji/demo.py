@@ -58,12 +58,17 @@ def generate_one(text: str,
         result['beam_indices'] = output.beam_indices.to('cpu')
             
     if return_prob:
-        try:
-            index = output.beam_indices[0].to('cpu').numpy().tolist().index(-1) if num_beams != 1 else len(sequences[0])
-        except ValueError:
-            index = len(output.beam_indices[0])
-        probs = F.softmax(logits[:index - 1, 0], -1)
-        probs = probs[range(len(probs)), sequences[0, 1:len(probs) + 1]]
+        if num_beams == 1:
+            probs = F.softmax(logits[:, 0], -1)
+            probs = probs[range(len(probs)), sequences[0, (decoder_input_ids.shape[1] if decoder_input_ids is not None else 1):]]
+        else:
+            indices = output.beam_indices[0, :(-1 if decoder_input_ids is None else -decoder_input_ids.shape[1])].to('cpu')
+            try:
+                index = indices.numpy().tolist().index(-1)
+            except ValueError:
+                index = len(indices)
+            probs = F.softmax(logits[:index, 0], -1)
+            probs = probs[range(len(probs)), (sequences[0, decoder_input_ids.shape[1]:decoder_input_ids.shape[1] + index] if decoder_input_ids is not None else sequences[0, 1:1 + index])]
         result['probs'] = probs
         
         if num_beams != 1:
@@ -134,8 +139,7 @@ if __name__ == '__main__':
     #t5.to_bettertransformer()
     
     default_num = 10
-    print(
-f'''#Command to fix("=" means default value)
+    print(f'''#Command to fix("=" means default value)
 #c P N(={default_num}) -> show N alternatives of P-th token
 #r P N -> replace P-th token with N-th alternative token, and regenerate
 #e -> exit, and go to next trial
@@ -143,7 +147,11 @@ f'''#Command to fix("=" means default value)
     
     text = None
     decoder_input_ids = None
+    prev = None
     while True:
+        if decoder_input_ids is not None:
+            print('dii', decoder_input_ids)
+            print(tokenizer.convert_ids_to_tokens(decoder_input_ids[0]))
         if text is None:
             try:
                 if verbose:
@@ -164,15 +172,18 @@ f'''#Command to fix("=" means default value)
                               device)#, flash_attention=False))
     
         out_text = ''
-        texts = result['texts']
-        optimum_sequence = result['sequences'][0][1:]
+        optimum_sequence = result['sequences'][0]
         if num_beams != 1:
+            indices = result['beam_indices'][0, : (-decoder_input_ids.shape[1] if prev else -1)]
             try:
-                index = result['beam_indices'][0][1:].numpy().tolist().index(-1)
-                optimum_sequence = optimum_sequence[:index]
+                index = indices.numpy().tolist().index(-1)
+                optimum_sequence = optimum_sequence[: (decoder_input_ids.shape[1] if prev else 1) + index]
             except ValueError:
                 pass
+        tokens = tokenizer.convert_ids_to_tokens(optimum_sequence)
+        print('os:', tokens)
 
+        texts = result['texts']
         if verbose:
             out_text += f'-> {texts[0]}\n'
             for i in range(1, topk):
@@ -183,12 +194,15 @@ f'''#Command to fix("=" means default value)
 
         if return_prob:
             probs = result['probs']
+            if prev:
+                probs = torch.concat((prev[1], probs), -1)   
             seq_probs = torch.prod(probs)
-            gmean = seq_probs ** (1 / len(probs))
-            tokens = tokenizer.convert_ids_to_tokens(optimum_sequence[:len(probs)])
-            out_text += f'#probability: {seq_probs :.4f}(geometric mean: {gmean :.4f}), ' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
-            if 'sequences_scores':
+            gmean = seq_probs ** (1 / len(probs)) if len(probs) else 1
+            out_text += f'#probability: {seq_probs :.4f}(geometric mean: {gmean :.4f}), ' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens[1:], probs))) + '\n'
+            
+            if 'sequences_scores' in result:
                 out_text += f'#sequences_scores: ' + ' '.join((f"{prob :.4f}" for prob in result['sequences_scores'])) + '\n'
+                        
         if return_time:
             out_text += f'#model generation time: {result["model_time"] :.3f}s, all process time: {result["process_time"] :.3f}s\n'
         print(out_text, end = '')
@@ -198,9 +212,10 @@ f'''#Command to fix("=" means default value)
             continue
         
         system_exit = False
-        tokens = tokenizer.convert_ids_to_tokens(optimum_sequence)
         logits = result['logits'][:, 0]
-        print('Position ID: ' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens))))
+        if prev:
+            logits = torch.concat((prev[0], logits), 0)
+        print('Position ID: ' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens[1:]))))
         while True:
             print('Command>', end = '')
             try:
@@ -216,6 +231,7 @@ f'''#Command to fix("=" means default value)
             elif command[0] == 'e':
                 text = None
                 decoder_input_ids = None
+                prev = None
                 break
             elif command[0] == 'c':
                 try:
@@ -238,11 +254,13 @@ f'''#Command to fix("=" means default value)
                 except (ValueError, AssertionError):
                     continue
                 
-                alternatives = torch.argsort(logits[index], descending=True)
-                decoder_input_ids = optimum_sequence[:index + 1]
-                decoder_input_ids[index] = alternatives[num]
+                prev = (logits[:index + 1], probs[:index + 1] if return_prob else None)
+                alternative = torch.argsort(logits[index], descending=True)[num].item()
+                prob = F.softmax(logits[index], -1)[alternative]
+                prev[1][-1] = prob
+                decoder_input_ids = optimum_sequence[: index + 2]
+                decoder_input_ids[index + 1] = alternative
                 decoder_input_ids = decoder_input_ids.unsqueeze(0)
-                print(decoder_input_ids)
                 break
             
         if system_exit:
