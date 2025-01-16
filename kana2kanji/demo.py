@@ -90,12 +90,12 @@ if __name__ == '__main__':
     #parser.add_argument('--bf16', action='store_true')
     #parser.add_argument('--tf32', action='store_true')
     #parser.add_argument('--torch_compile', action='store_true')
-    parser.add_argument('--time', '-t', action='store_true')
-    parser.add_argument('--prob', '-p', action='store_true')
+    parser.add_argument('--time', '-t', action='store_true', help='print processing time')
+    parser.add_argument('--prob', '-p', action='store_true', help='print sequence & all tokens probabilities(currently ONLY ABOUT THE OPTIMUM OUTPUT)')
     parser.add_argument('--non_verbose', action='store_true')
     parser.add_argument('--topk', type=int, default=1)
-    parser.add_argument('--num_beams', type=int, default=None)
-    parser.add_argument('--fixable', '-f', action='store_true')
+    parser.add_argument('--num_beams', type=int, default=None, help='need to satisfy num_beams >= topk')
+    parser.add_argument('--fixable', '-f', action='store_true', help='use commands to fix output and regenerate')
 
     args = parser.parse_args()
     model = args.model
@@ -117,7 +117,8 @@ if __name__ == '__main__':
     assert num_beams is None or num_beams >= topk
     assert not (not verbose and fixable)
     #assert sum([fp16, bf16, tf32]) <= 1
-    num_beams = topk
+    if not num_beams:
+        num_beams = topk
 
     if device_id is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
