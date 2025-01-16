@@ -94,7 +94,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob', '-p', action='store_true')
     parser.add_argument('--non_verbose', action='store_true')
     parser.add_argument('--topk', type=int, default=1)
-    parser.add_argument('--num_beams', type=int, default=1)
+    parser.add_argument('--num_beams', type=int, default=None)
     parser.add_argument('--fixable', '-f', action='store_true')
 
     args = parser.parse_args()
@@ -114,9 +114,10 @@ if __name__ == '__main__':
     assert max_length and max_length > 0
     assert device_id is None or device_id >= -1
     assert topk and topk > 0
-    assert num_beams and num_beams >= topk
+    assert num_beams is None or num_beams >= topk
     assert not (not verbose and fixable)
     #assert sum([fp16, bf16, tf32]) <= 1
+    num_beams = topk
 
     if device_id is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -139,19 +140,17 @@ if __name__ == '__main__':
     #t5.to_bettertransformer()
     
     default_num = 10
-    print(f'''#Command to fix("=" means default value)
+    if verbose:
+        print(f'''\n#Command to fix("=" means default value)
 #c P N(={default_num}) -> show N alternatives of P-th token
 #r P N -> replace P-th token with N-th alternative token, and regenerate
 #e -> exit, and go to next trial
-#q -> quit demo''')
+#q -> quit demo\n''')
     
     text = None
     decoder_input_ids = None
     prev = None
     while True:
-        if decoder_input_ids is not None:
-            print('dii', decoder_input_ids)
-            print(tokenizer.convert_ids_to_tokens(decoder_input_ids[0]))
         if text is None:
             try:
                 if verbose:
@@ -181,7 +180,6 @@ if __name__ == '__main__':
             except ValueError:
                 pass
         tokens = tokenizer.convert_ids_to_tokens(optimum_sequence)
-        print('os:', tokens)
 
         texts = result['texts']
         if verbose:
@@ -215,7 +213,7 @@ if __name__ == '__main__':
         logits = result['logits'][:, 0]
         if prev:
             logits = torch.concat((prev[0], logits), 0)
-        print('Position ID: ' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens[1:]))))
+        print('#Position ID: ' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens[1:]))))
         while True:
             print('Command>', end = '')
             try:
@@ -244,7 +242,7 @@ if __name__ == '__main__':
                 
                 alternatives = torch.argsort(logits[index], descending=True)[:num]
                 alternatives = tokenizer.convert_ids_to_tokens(alternatives)
-                print('  '.join((f"{i}:{token}" for i, token in enumerate(alternatives))))
+                print('#' + '  '.join((f"{i}:{token}" for i, token in enumerate(alternatives))))
             elif command[0] == 'r':
                 try:
                     assert len(command) >= 3
