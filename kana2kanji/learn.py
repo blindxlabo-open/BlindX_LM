@@ -14,16 +14,16 @@ class LMDataCollator:
   def __call__(self, examples):
     input, output = [], []
     prob_target, begin, end, tokenizer = self.prob_target, self.begin_str, self.end_str, self.tokenizer
-    for x in examples:
-      input_ids, labels = x['input_ids'], x['labels']
-      flgs = np.nonzero(np.random.rand(len(labels)) < prob_target)[0]
-      for i in flgs:
-        input_ids[i] = begin + labels[i] + end
-      #for i, lab in enumerate(labels):
-      #  if random.random() < prob_target:
-      #    input_ids[i] = begin + lab + end
-      input.append(''.join(input_ids))
-      output.append(''.join(labels))
+    if prob_target:
+      for x in examples:
+        input_ids, labels = x['input_ids'], x['labels']
+        flgs = np.nonzero(np.random.rand(len(labels)) < prob_target)[0]
+        for i, j in enumerate(flgs):
+          if i and flgs[i - 1] == j - 1:
+            input_ids[j - 1] = input_ids[j - 1][: -len(end)]
+            input_ids[j] = labels[j] + end
+          else:
+            input_ids[j] = begin + labels[j] + end  
     ret = tokenizer(input, padding=True, return_tensors='pt')
     ret['labels'] = tokenizer(output, padding=True, return_tensors='pt').input_ids
     return ret

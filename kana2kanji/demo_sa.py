@@ -227,6 +227,8 @@ if __name__ == '__main__':
                 system_exit = True
                 break
             
+            if not command:
+                continue
             command = command.split()
             if command[0] == 'q':
                 system_exit = True
@@ -259,8 +261,9 @@ if __name__ == '__main__':
                 
                 prev = (logits[:index + 1], probs[:index + 1] if return_prob else None)
                 alternative = torch.argsort(logits[index], descending=True)[num].item()
-                prob = F.softmax(logits[index], -1)[alternative]
-                prev[1][-1] = prob
+                if return_prob:
+                    prob = F.softmax(logits[index], -1)[alternative]
+                    prev[1][-1] = prob
                 decoder_input_ids = optimum_sequence[: index + 2]
                 decoder_input_ids[index + 1] = alternative
                 decoder_input_ids = decoder_input_ids.unsqueeze(0)
