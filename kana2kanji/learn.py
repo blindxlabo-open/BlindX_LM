@@ -1,7 +1,7 @@
 import sys
 sys.path.append('..')
-from __learn__ import *
 from __init_var__ import *
+from __learn__ import *
 
 
 if __name__ == '__main__':

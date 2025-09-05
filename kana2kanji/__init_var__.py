@@ -1,6 +1,6 @@
 from transformers import (
-    T5Tokenizer, 
-    T5ForConditionalGeneration,
-    T5Config,
     AutoConfig,
+    T5Config,
+    T5ForConditionalGeneration,
+    T5Tokenizer, 
 )
