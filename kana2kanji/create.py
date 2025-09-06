@@ -69,7 +69,7 @@ def add_data(path: str,
                         
     print('creating val split')
     val_inputs, val_targets = [], []
-    for i in tqdm(indexes[ : int(num_data * (1 - val_r - test_r))],
+    for i in tqdm(indexes[int(num_data * (1 - val_r - test_r)) : int(num_data * (1 - test_r))],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -98,7 +98,7 @@ def add_data(path: str,
     
     print('creating test split')
     test_inputs, test_targets = [], []
-    for i in tqdm(indexes[ : int(num_data * (1 - val_r - test_r))],
+    for i in tqdm(indexes[int(num_data * (1 - test_r)) : ],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -175,7 +175,7 @@ if __name__ == '__main__':
             num = int(num)
             if num <= 0:
                 raise ValueError
-            num_list.append(num)
+            num_list = [num] + num_list
         except ValueError:
             print('pkl removed: ' + pkl)
             del pkl_list[i]
@@ -185,6 +185,7 @@ if __name__ == '__main__':
     assert pkl_list and len(pkl_list) == len(num_list)
     num_list = np.argsort(num_list)
     pkl_list = np.asarray(pkl_list)[num_list]
+    print(pkl_list)
 
     train_data, val_data, test_data, target_dict = create_df(), create_df(), create_df(), set()
     pkl_num = len(pkl_list)
