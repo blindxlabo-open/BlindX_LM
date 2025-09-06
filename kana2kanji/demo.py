@@ -240,7 +240,7 @@ if __name__ == '__main__':
         if context and noprint_context:
             assert all(text.startswith(cont) for text in texts)
             length = len(cont)
-            texts = [text[length:] for text in texts]
+            texts = [text[length : ] for text in texts]
         if verbose:
             out_text += f'-> {texts[0]}\n'
             for i in range(1, topk):
@@ -257,7 +257,7 @@ if __name__ == '__main__':
                 seq_probs = torch.prod(probs)
                 gmean = seq_probs ** (1 / probs.shape[0])
 
-                seq = seq[:length]
+                seq = seq[ : length]
                 assert len(seq) == len(probs), f'{len(seq)}, {len(probs)}'
                 tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
                 out_text += f'#{i} probability: {seq_probs :.4f}(geometric mean: {gmean :.4f})|' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
@@ -267,7 +267,8 @@ if __name__ == '__main__':
                         
         if return_time:
             out_text += f'#model generation time: {result["model_time"] :.3f}s, all process time: {result["process_time"] :.3f}s\n'
-        print(out_text, end = '')
+        print(out_text,
+              end = '')
         
         if not fixable:
             text, decoder_input_ids = None, None
@@ -277,7 +278,7 @@ if __name__ == '__main__':
         optimum_length = beam_lengths[0]
         optimum_sequence = sequences[0, : optimum_length]
         if decoder_input_ids is not None:
-            optimum_sequence = torch.cat((decoder_input_ids[0, 1:], optimum_sequence),
+            optimum_sequence = torch.cat((decoder_input_ids[0, 1 : ], optimum_sequence),
                                          0)
         cands = torch.argsort(result['logits'][range(optimum_length), result['beam_indices'][0, : optimum_length] if num_beams != 1 else 0],
                               -1,
@@ -309,7 +310,7 @@ if __name__ == '__main__':
                     assert len(command) >= 2
                     index = int(command[1])
                     num = int(command[2]) if len(command) >= 3 else default_num
-                    assert 0 <= index < all_cands.shape[0] and num > 0                 
+                    assert 0 <= index < all_cands.shape[0] and num > 0
                 except (ValueError, AssertionError):
                     continue
                 
@@ -325,6 +326,6 @@ if __name__ == '__main__':
                 except (ValueError, AssertionError):
                     continue
 
-                all_cands = all_cands[:index + 1]
+                all_cands = all_cands[ : index + 1]
                 decoder_input_ids = torch.LongTensor([[tokenizer.pad_token_id] + optimum_sequence[ : index].numpy().tolist() + [all_cands[index, num].item()]])
                 break
