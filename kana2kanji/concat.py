@@ -13,8 +13,10 @@ if __name__ == '__main__':
     dir_name = args.dir_name
     verbose = args.verbose
 
+    files = sorted(glob.glob(f'{dir_name}_*.pkl'))
+    assert files, f'No files are found. Check dir_name and try again: {dir_name}'
     data = create_df()
-    for df in sorted(glob.glob(f'{dir_name}_*.pkl')):
+    for df in files:
         if verbose:
             print(df)
         with open(df, 'rb') as f:

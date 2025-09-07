@@ -8,6 +8,7 @@
 - __init_var__.py: 本機能中の共通ライブラリ
 - create.py: データセット（pklファイル）から、train, val, testデータファイルを作成
   - 従来のcreate_df_from_pkl2.pyとほぼ同等、一部機能拡張
+- concat.py: 上記で作成したデータファイルについて、分割して保存した場合に、後から結合する
 - learn.py: 学習用データファイル（train, val, testファイル）から、モデルを訓練
   - 従来のlearn_df.pyとほぼ同等、一部機能拡張
 - demo.py: 訓練済変換モデルを用いた推論
