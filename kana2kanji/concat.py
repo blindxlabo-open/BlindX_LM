@@ -10,11 +10,11 @@ if __name__ == '__main__':
     parser.add_argument('--verbose', type=int, default=1)
 
     args = parser.parse_args()
-    dirname = args.dirname
+    dir_name = args.dir_name
     verbose = args.verbose
 
     data = create_df()
-    for df in sorted(glob.glob(f'{dirname}_*.pkl')):
+    for df in sorted(glob.glob(f'{dir_name}_*.pkl')):
         if verbose:
             print(df)
         with open(df, 'rb') as f:
@@ -23,5 +23,5 @@ if __name__ == '__main__':
                          axis = 0,
                          ignore_index = True)
 
-    with open(f'{dirname}.pkl', 'wb') as f:
+    with open(f'{dir_name}.pkl', 'wb') as f:
         pickle.dump(data, f)
