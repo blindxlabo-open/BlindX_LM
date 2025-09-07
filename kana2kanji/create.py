@@ -16,7 +16,7 @@ def add_data(path: str,
              max_size: int = None,
              random_seed: int = None,
              str_type: bool = False,
-             target_dict: set = set(),
+             history_dict: set = set(),
              verbose: bool = True):
     assert path
     assert val_r is not None and 0 <= val_r < 1
@@ -24,7 +24,7 @@ def add_data(path: str,
     assert 0 <= val_r + test_r < 1
     assert max_size is None or max_size > 0
     assert random_seed is None or random_seed >= -1
-    assert target_dict is not None
+    assert history_dict is not None
     
     with open(path, 'rb') as f:
         targets, inputs, cuts = pickle.load(f)
@@ -50,10 +50,10 @@ def add_data(path: str,
             temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
             temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
-                if temp_target and ''.join(temp_target) not in target_dict:
+                if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     train_inputs.append(''.join(temp_input) if str_type else temp_input)
                     train_targets.append(''.join(temp_target) if str_type else temp_target)
-                    target_dict.add(''.join(temp_target))
+                    history_dict.add((''.join(temp_target), ''.join(temp_input)))
                 temp_input, temp_target = [], []
                 temp_input_length, temp_target_length = 0, 0
                 if temp_i_length > max_size or temp_t_length > max_size:
@@ -62,10 +62,10 @@ def add_data(path: str,
             temp_target += temp_t
             temp_input_length += temp_i_length
             temp_target_length += temp_t_length
-        if temp_target and ''.join(temp_target) not in target_dict:
+        if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
             train_inputs.append(''.join(temp_input) if str_type else temp_input)
             train_targets.append(''.join(temp_target) if str_type else temp_target)
-            target_dict.add(''.join(temp_target))
+            history_dict.add((''.join(temp_target), ''.join(temp_input)))
                         
     print('creating val split')
     val_inputs, val_targets = [], []
@@ -79,10 +79,10 @@ def add_data(path: str,
             temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
             temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
-                if temp_target and ''.join(temp_target) not in target_dict:
+                if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     val_inputs.append(''.join(temp_input) if str_type else temp_input)
                     val_targets.append(''.join(temp_target) if str_type else temp_target)
-                    target_dict.add(''.join(temp_target))
+                    history_dict.add((''.join(temp_target), ''.join(temp_input)))
                 temp_input, temp_target = [], []
                 temp_input_length, temp_target_length = 0, 0
                 if temp_i_length > max_size or temp_t_length > max_size:
@@ -91,10 +91,10 @@ def add_data(path: str,
             temp_target += temp_t
             temp_input_length += temp_i_length
             temp_target_length += temp_t_length
-        if temp_target and ''.join(temp_target) not in target_dict:
+        if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
             val_inputs.append(''.join(temp_input) if str_type else temp_input)
             val_targets.append(''.join(temp_target) if str_type else temp_target)
-            target_dict.add(''.join(temp_target))
+            history_dict.add((''.join(temp_target), ''.join(temp_input)))
     
     print('creating test split')
     test_inputs, test_targets = [], []
@@ -108,10 +108,10 @@ def add_data(path: str,
             temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
             temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
-                if temp_target and ''.join(temp_target) not in target_dict:
+                if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     test_inputs.append(''.join(temp_input) if str_type else temp_input)
                     test_targets.append(''.join(temp_target) if str_type else temp_target)
-                    target_dict.add(''.join(temp_target))
+                    history_dict.add((''.join(temp_target), ''.join(temp_input)))
                 temp_input, temp_target = [], []
                 temp_input_length, temp_target_length = 0, 0
                 if temp_i_length > max_size or temp_t_length > max_size:
@@ -120,15 +120,15 @@ def add_data(path: str,
             temp_target += temp_t
             temp_input_length += temp_i_length
             temp_target_length += temp_t_length
-        if temp_target and ''.join(temp_target) not in target_dict:
+        if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
             test_inputs.append(''.join(temp_input) if str_type else temp_input)
             test_targets.append(''.join(temp_target) if str_type else temp_target)
-            target_dict.add(''.join(temp_target))
+            history_dict.add((''.join(temp_target), ''.join(temp_input)))
 
     if verbose:
         print(len(train_targets), len(val_targets), len(test_targets))
     del inputs, targets, cuts
-    return create_df(train_inputs, train_targets), create_df(val_inputs, val_targets), create_df(test_inputs, test_targets), target_dict
+    return create_df(train_inputs, train_targets), create_df(val_inputs, val_targets), create_df(test_inputs, test_targets), history_dict
   
 
 
@@ -187,18 +187,18 @@ if __name__ == '__main__':
     pkl_list = np.asarray(pkl_list)[num_list]
     print(pkl_list)
 
-    train_data, val_data, test_data, target_dict = create_df(), create_df(), create_df(), set()
+    train_data, val_data, test_data, history_dict = create_df(), create_df(), create_df(), set()
     pkl_num = len(pkl_list)
     for i, pkl in enumerate(pkl_list):
         if verbose:
             print(f'{i + 1}/{pkl_num}: {pkl}')
-        train_new, val_new, test_new, target_dict = add_data(pkl,
+        train_new, val_new, test_new, history_dict = add_data(pkl,
                                                              val_r,
                                                              test_r, 
                                                              max_size, 
                                                              random_seed, 
                                                              str_type,
-                                                             target_dict, 
+                                                             history_dict, 
                                                              verbose)
         train_data = pd.concat([train_data, train_new],
                                axis = 0,
