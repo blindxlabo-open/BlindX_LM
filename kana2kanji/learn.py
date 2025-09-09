@@ -249,6 +249,8 @@ if __name__ == '__main__':
             print(f'\nEpoch {ep + 1}/{epoch} | {i + 1}/{len(train_df)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
+            if not prob_cut and not prob_target:
+                data = data.map(lambda x: ''.join(x))
             data = LMDataset(data['input'].values.tolist(),
                              data['target'].values.tolist())
             print(len(data))
@@ -297,6 +299,8 @@ if __name__ == '__main__':
             print(f'\nEpoch {ep + 1}/{epoch} | {i + 1}/{len(test_df)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
+            if not prob_cut and not prob_target:
+                data = data.map(lambda x: ''.join(x))
             data = LMDataset(data['input'].values.tolist(),
                              data['target'].values.tolist())
             
