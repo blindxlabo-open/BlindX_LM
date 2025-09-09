@@ -74,6 +74,7 @@ class LMDataCollator:
                 input_ids, label = ''.join(input_ids), ''.join(label)
             inputs.append(input_ids)
             labels.append(label)
+        print(inputs[0], labels[0])
 
         tokenizer = self.tokenizer
         ret = tokenizer(inputs,
