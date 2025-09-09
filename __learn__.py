@@ -9,6 +9,53 @@ from transformers import (
 )
 
 
+class LMDataset(Dataset):
+    def __init__(self,
+                 input,
+                 target):
+        assert input
+        assert target
+
+        self.input = input
+        self.target = target
+        self.length = len(target)
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self,
+                    idx: int):
+        return {
+            'input_ids': self.input[idx],
+            'label': self.target[idx]
+        }
+    
+
+def glob_with_sorted_num(dir_name: str):
+    assert dir_name
+
+    pkl_list = glob.glob(dir_name + '_*.pkl')
+    num_list = []
+    for i in reversed(range(len(pkl_list))):
+        pkl = pkl_list[i]
+        num = pkl[ : -4].split('_')[-1]
+        try:
+            num = int(num)
+            if num <= 0:
+                raise ValueError
+            num_list = [num] + num_list
+        except ValueError:
+            print('pkl removed: ' + pkl)
+            del pkl_list[i]
+    if os.path.exists(dir_name + '.pkl'):
+        pkl_list.append(dir_name + '.pkl')
+        num_list.append(0)
+    assert pkl_list and len(pkl_list) == len(num_list)
+    num_list = np.argsort(num_list)
+    pkl_list = np.asarray(pkl_list)[num_list]
+    return pkl_list.tolist()
+
+
 def optim_set_lr(optimizer,
                  lr: float):
     assert optimizer

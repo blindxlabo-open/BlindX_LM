@@ -2,28 +2,6 @@ import sys
 sys.path.append('..')
 from __init_var__ import *
 from __learn__ import *
-
-
-class LMDataset(Dataset):
-    def __init__(self,
-                 input,
-                 target):
-        assert input
-        assert target
-
-        self.input = input
-        self.target = target
-        self.length = len(target)
-
-    def __len__(self):
-        return self.length
-
-    def __getitem__(self,
-                    idx: int):
-        return {
-            'input_ids': self.input[idx],
-            'label': self.target[idx]
-        }
     
 
 class LMDataCollator:
@@ -158,7 +136,7 @@ if __name__ == '__main__':
     assert '/' not in modelname and '\\' not in modelname
     assert batch_size > 0
     assert lr > 0
-    assert epoch is not None and epoch >= 0
+    assert epoch and epoch > 0
     assert random_seed is None or random_seed >= -1
     assert device_id is None or device_id >= -1
     assert working_dir
@@ -186,6 +164,12 @@ if __name__ == '__main__':
     train_df, test_df = list(train_dfs), list(test_dfs)
     if random_seed is not None:
         test_df = list(sorted(test_df))
+
+    #define random seed for each epoch
+    if random_seed is not None:
+        torch.backends.cudnn.benchmark = False
+        if random_seed == -1:
+            random_seed = np.random.randint(1000000)
 
     #read init_model or resume_model and define dir_name
     if init_model == 't5-base':
@@ -224,23 +208,31 @@ if __name__ == '__main__':
                                          map_location = 'cpu'))
     else:
         resume_epoch = 0
-        
-        config = AutoConfig.from_pretrained(init_model).architectures[0]
-        if config == 'T5ForConditionalGeneration':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+        if random_seed is not None:
+            torch.manual_seed(random_seed)
+            
+        if init_model == 'sonoisa/t5-base-japanese-v1.1':
+            tokenizer = T5Tokenizer.from_pretrained(init_model)
             model = T5ForConditionalGeneration.from_pretrained(init_model)
+        elif init_model == 't5-base':
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+            model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1'))
+        elif init_model == 't5-small':
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+            model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small'))
         else:
-            raise ValueError(f'model architecture invalid: {config}')
+            config = AutoConfig.from_pretrained(init_model).architectures[0]
+            if config == 'T5ForConditionalGeneration':
+                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+                model = T5ForConditionalGeneration.from_pretrained(init_model)
+            else:
+                raise ValueError(f'model architecture invalid: {config}')
     
         adamw = AdamW(model.parameters(),
                       lr = lr,
                       weight_decay = weight_decay)
-    
-    if random_seed is not None:
-        torch.backends.cudnn.benchmark = False
-        if random_seed == -1:
-            random_seed = np.random.randint(1000000)
 
+    #train (epoch) loop
     rng = torch.Generator()
     for ep in range(resume_epoch, epoch):
         if random_seed is not None:

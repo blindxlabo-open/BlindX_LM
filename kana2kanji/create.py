@@ -1,6 +1,8 @@
 import sys
 sys.path.append('..')
 from __init__ import *
+from __learn__ import glob_with_sorted_num
+
 
 def create_df(inputs: list = [],
               targets: list = []):
@@ -166,25 +168,7 @@ if __name__ == '__main__':
     assert max_size is None or max_size > 0
     assert random_seed is None or random_seed >= -1
 
-    pkl_list = glob.glob(dir_name + '_*.pkl')
-    num_list = []
-    for i in reversed(range(len(pkl_list))):
-        pkl = pkl_list[i]
-        num = pkl[ : -4].split('_')[-1]
-        try:
-            num = int(num)
-            if num <= 0:
-                raise ValueError
-            num_list = [num] + num_list
-        except ValueError:
-            print('pkl removed: ' + pkl)
-            del pkl_list[i]
-    if os.path.exists(dir_name + '.pkl'):
-        pkl_list.append(dir_name + '.pkl')
-        num_list.append(0)
-    assert pkl_list and len(pkl_list) == len(num_list)
-    num_list = np.argsort(num_list)
-    pkl_list = np.asarray(pkl_list)[num_list]
+    pkl_list = glob_with_sorted_num(dir_name)
     print(pkl_list)
 
     train_data, val_data, test_data, history_dict = create_df(), create_df(), create_df(), set()

@@ -1,6 +1,7 @@
 import sys
 sys.path.append('..')
 from __init__ import *
+from __learn__ import glob_with_sorted_num
 from create import create_df
 
 
@@ -13,7 +14,7 @@ if __name__ == '__main__':
     dir_name = args.dir_name
     verbose = args.verbose
 
-    files = sorted(glob.glob(f'{dir_name}_*.pkl'))
+    files = glob_with_sorted_num(dir_name)
     assert files, f'No files are found. Check dir_name and try again: {dir_name}'
     data = create_df()
     for df in files:

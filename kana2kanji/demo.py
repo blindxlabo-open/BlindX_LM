@@ -27,7 +27,6 @@ def generate(text: str,
     
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
-
     model.eval().to(device)
     input_ids = tokenizer(text,
                           return_tensors = 'pt').input_ids.to(device)
@@ -43,7 +42,7 @@ def generate(text: str,
                                 num_beams = num_beams,
                                 num_return_sequences = topk,
                                 decoder_input_ids = decoder_input_ids.to(device) if decoder_input_ids is not None else None
-                                )
+                               )
     end2 = perf_counter()
 
     decoder_input_length = decoder_input_ids.shape[1] if decoder_input_ids is not None else 1
@@ -59,9 +58,6 @@ def generate(text: str,
     sequences = sequences[ : , decoder_input_length : ]
     result['sequences'] = sequences
 
-    sorted_, arg_ = torch.sort(logits,
-                               -1,
-                               descending = True)
     if num_beams == 1:
         if return_prob:
             probs = F.softmax(logits[ : , 0],
