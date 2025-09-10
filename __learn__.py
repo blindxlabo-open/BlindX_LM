@@ -1,4 +1,5 @@
 from __init__ import *
+from datasets import disable_progress_bar
 import math
 from torch.optim import AdamW
 from torch.utils.data import Dataset
@@ -38,7 +39,7 @@ def glob_with_sorted_num(dir_name: str):
     num_list = []
     for i in reversed(range(len(pkl_list))):
         pkl = pkl_list[i]
-        num = pkl[ : -4].split('_')[-1]
+        num = pkl[len(dir_name) + 1 : -4]
         try:
             num = int(num)
             if num <= 0:
