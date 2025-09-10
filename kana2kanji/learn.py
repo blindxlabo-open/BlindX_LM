@@ -26,7 +26,6 @@ class LMDataCollator:
                  examples):
         prob_cut, prob_target, rng = self.prob_cut, self.prob_target, self.rng
         if prob_cut or prob_target:
-            assert isinstance(examples[0]['label'], list)
             if prob_cut:
                 flg_cut = torch.multinomial(self.p_cut,
                                             len(examples),
@@ -253,7 +252,9 @@ if __name__ == '__main__':
             print(f'\nEpoch {ep + 1}/{epoch} | {i + 1}/{len(train_df)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
-            if not prob_cut and not prob_target:
+            if prob_cut or prob_target:
+                assert isinstance(data['target'][0], list)
+            elif isinstance(data['target'][0], list):
                 data = data.map(lambda x: ''.join(x))
             data = LMDataset(data['input'].values.tolist(),
                              data['target'].values.tolist())
