@@ -7,13 +7,15 @@ AXテックケア（株）と東京理科大学松澤研究室が共同開発す
 ## 構成
 各機能＝各ディレクトリの中身は、そのディレクトリ内のreadmeを参照のこと。
 
-- __init__.py: 共通ライブラリ
-- __learn__.py: モデルの学習等に共通で用いるライブラリ
-- __demo__.py: モデルの推論等に共通で用いるライブラリ
+- requirements.txt: 環境構築用
+  - 最初にnumpyとpandasを個別で入れ、次にtorch（PyTorch公式サイトから実行コマンドを取得）を個別に入れたうえで、「pip install -r requirements.txt」を実行
+- docker_280: Dockerfile
+- \_\_init__.py: 共通ライブラリ
+- \_\_learn__.py: モデルの学習等に共通で用いるライブラリ
+- \_\_demo__.py: モデルの推論等に共通で用いるライブラリ
 - create_data.ipynb: テキストソースからデータセット（pklファイル）を作成するコードと作業領域
   - 概要ならびに使用方法はファイル内に記載
   - **access tokenを記入・保存したままアップしないよう注意**
-
 - kana2kanji: かな漢字変換モデル
 - classifier: ドメイン分類器
 
@@ -23,6 +25,7 @@ AXテックケア（株）と東京理科大学松澤研究室が共同開発す
 
 
 ## to do
-- requirements.txtを検証し、更新する
+- readmeを更新
 - classifierを追加
 - mergeを追加
+- kana2kanji: pd.DataFrameではなくtupleで保存する方がいいか？
