@@ -64,7 +64,7 @@ class LMCLADataCollator:
             
         inputs, labels = [], []
         for i, x in enumerate(examples):
-            input_ids, target, label = x['input_ids'], x['target'], x['label']
+            input_ids, target, label = x['input_ids'], x['target'] if 'target' in x else None, x['label']
             if prob_cut:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
@@ -391,4 +391,4 @@ if __name__ == '__main__':
         del data, trainer
 
         with open(f'{working_dir}/loss.txt', 'a') as f:
-            f.write(f'Epoch {ep + 1}: {output['eval_loss']}\n')
+            f.write(f'Epoch {ep + 1}: {output["eval_loss"]}\n')

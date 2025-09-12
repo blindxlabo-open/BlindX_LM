@@ -1,7 +1,7 @@
 import sys
 sys.path.append('..')
 from classifier.__init_var__ import *
-from demo import *
+from kana2kanji.demo import *
 from merge.merge_algorithm import (
     merge_algorithm1,
     merge_algorithm2,
