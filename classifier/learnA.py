@@ -9,7 +9,7 @@ class LMCLADataset(LMDataset):
                  input,
                  target,
                  counts):
-        super().__init__(input, target)
+        super().__init__(input, target, not target)
         assert counts
 
         self.range = range(len(counts))
@@ -24,7 +24,7 @@ class LMCLADataset(LMDataset):
             if idx < self.last_indexes[i]:
                 return {
                     'input_ids': self.input[idx],
-                    'target': self.target[idx],
+                    'target': self.target[idx] if self.target else None,
                     'label': i
                 }
             
@@ -51,7 +51,6 @@ class LMCLADataCollator:
                  examples):
         prob_cut, prob_target, rng = self.prob_cut, self.prob_target, self.rng
         if prob_cut or prob_target:
-            assert isinstance(examples[0]['target'], list)
             if prob_cut:
                 flg_cut = torch.multinomial(self.p_cut,
                                             len(examples),
@@ -70,15 +69,15 @@ class LMCLADataCollator:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
                     index = torch.randint(1,
-                                          len(target) + 1,
+                                          len(input_ids) + 1,
                                           (1, ),
                                           generator = rng)[0]
-                    input_ids, target = input_ids[ : index], target[ : index]
+                    input_ids, target = input_ids[ : index], target[ : index] if target else None
                 if cut == 2 or cut == 3:
-                    index = torch.randint(len(target),
+                    index = torch.randint(len(input_ids),
                                           (1, ),
                                           generator = rng)[0]
-                    input_ids, target = input_ids[index : ], target[index : ]
+                    input_ids, target = input_ids[index : ], target[index : ] if target else None
                 
             if prob_target:
                 flg = flg_target[i]
@@ -92,10 +91,10 @@ class LMCLADataCollator:
                                         end + 1,
                                         (1, ),
                                         generator = rng)[0]
-                assert NotImplementedError("learnA with prob_target is yet to be implemented!")
+                raise NotImplementedError("learnA with prob_target is yet to be implemented!")
                 input_ids = target[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + target[end : ]
             
-            if isinstance(target, list):
+            if isinstance(input_ids, list):
                 input_ids = ''.join(input_ids)
             inputs.append(input_ids)
             labels.append(label)
@@ -209,6 +208,7 @@ if __name__ == '__main__':
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
             random_seed = np.random.randint(1000000)
+            print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
     if init_model == 'bert-base':
@@ -286,8 +286,16 @@ if __name__ == '__main__':
                       end = '')
                 with open(df, 'rb') as f:
                     data = pickle.load(f)
+                if prob_target:
+                    assert isinstance(data['target'][0], list)
+                    targets += data['target'].values.tolist()
+                data.drop(columns = 'target',
+                          inplace = True)
+                if prob_cut or prob_target:
+                    assert isinstance(data['input'][0], list)
+                else:
+                    data = data.map(lambda x: ''.join(x))
                 inputs += data['input'].values.tolist()
-                targets += data['target'].values.tolist()
                 count += len(data)
                 del data
             counts.append(count)
@@ -344,8 +352,16 @@ if __name__ == '__main__':
                       end = '')
                 with open(df, 'rb') as f:
                     data = pickle.load(f)
+                if prob_target:
+                    assert isinstance(data['target'][0], list)
+                    targets += data['target'].values.tolist()
+                data.drop(columns = 'target',
+                          inplace = True)
+                if prob_cut or prob_target:
+                    assert isinstance(data['input'][0], list)
+                else:
+                    data = data.map(lambda x: ''.join(x))
                 inputs += data['input'].values.tolist()
-                targets += data['target'].values.tolist()
                 count += len(data)
                 del data
             counts.append(count)

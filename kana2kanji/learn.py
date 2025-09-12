@@ -104,7 +104,6 @@ if __name__ == '__main__':
     parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
-    parser.add_argument('--verbose', default=1, help='whether to show tqdm progress bar')
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -127,7 +126,6 @@ if __name__ == '__main__':
     prob_target = args.prob_target
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
-    verbose = args.verbose
 
     assert train_df
     if not test_df:
@@ -146,8 +144,6 @@ if __name__ == '__main__':
     assert prob_cut is not None and 0 <= prob_cut <= 1
     assert prob_target is not None and 0 <= prob_target <= 1
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    if not verbose:
-        disable_progress_bar()
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
     if tf32:
@@ -173,6 +169,7 @@ if __name__ == '__main__':
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
             random_seed = np.random.randint(1000000)
+            print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
     if init_model == 't5-base':
@@ -278,8 +275,7 @@ if __name__ == '__main__':
                     tf32 = tf32,
                     torch_compile = torch_compile,
                     report_to = 'none',
-                    seed = random_seed + ep if random_seed is not None else 42,
-                    disable_tqdm = not verbose,
+                    seed = random_seed + ep if random_seed is not None else 42
                 ),
                 train_dataset = data,
                 optimizers = optim_arg,
@@ -320,8 +316,7 @@ if __name__ == '__main__':
                     tf32 = tf32,
                     torch_compile = torch_compile,
                     report_to = 'none',
-                    seed = random_seed if random_seed is not None else 42,
-                    disable_tqdm = not verbose,
+                    seed = random_seed if random_seed is not None else 42
                 ),
                 data_collator = LMDataCollator(tokenizer,
                                                prob_cut,

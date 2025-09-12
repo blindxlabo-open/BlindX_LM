@@ -1,5 +1,4 @@
 from __init__ import *
-from datasets import disable_progress_bar
 import math
 from torch.optim import AdamW
 from torch.utils.data import Dataset
@@ -13,13 +12,17 @@ from transformers import (
 class LMDataset(Dataset):
     def __init__(self,
                  input,
-                 target):
+                 target,
+                 no_targets: bool = False):
         assert input
-        assert target
+        if no_targets:
+            assert not target
+        else:
+            assert target and len(input) == len(target)
 
         self.input = input
         self.target = target
-        self.length = len(target)
+        self.length = len(input)
 
     def __len__(self):
         return self.length
