@@ -289,8 +289,7 @@ if __name__ == '__main__':
                 if prob_target:
                     assert isinstance(data['target'][0], list)
                     targets += data['target'].values.tolist()
-                data.drop(columns = 'target',
-                          inplace = True)
+                data = data.drop(columns = 'target')
                 if prob_cut or prob_target:
                     assert isinstance(data['input'][0], list)
                 else:
@@ -341,6 +340,7 @@ if __name__ == '__main__':
         if not test_df:
             continue
 
+
         if random_seed is not None:
             rng.manual_seed(random_seed)
 
@@ -355,8 +355,7 @@ if __name__ == '__main__':
                 if prob_target:
                     assert isinstance(data['target'][0], list)
                     targets += data['target'].values.tolist()
-                data.drop(columns = 'target',
-                          inplace = True)
+                data = data.drop(columns = 'target')
                 if prob_cut or prob_target:
                     assert isinstance(data['input'][0], list)
                 else:
@@ -378,7 +377,7 @@ if __name__ == '__main__':
                 fp16 = fp16,
                 bf16 = bf16,
                 tf32 = tf32,
-                torch_compile = torch.compile,
+                torch_compile = torch_compile,
                 report_to = 'none',
                 seed = random_seed if random_seed is not None else 42
             ),
@@ -389,6 +388,7 @@ if __name__ == '__main__':
         )
         output = trainer.evaluate(eval_dataset = data)
         print(output)
+        del data, trainer
 
         with open(f'{working_dir}/loss.txt', 'a') as f:
             f.write(f'Epoch {ep + 1}: {output['eval_loss']}\n')

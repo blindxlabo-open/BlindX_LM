@@ -5,7 +5,8 @@ from __init__ import (
     torch
 )
 from collections import defaultdict
-from distance import levenshtein_with_css
+from merge.distance import levenshtein_with_css
+
 
 def get_diffs_and_corrs(seqs,
                         diff_empty: bool):

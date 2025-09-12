@@ -214,6 +214,7 @@ if __name__ == '__main__':
                 cont = tokenizer.decode(context_ids[0],
                                         skip_special_tokens = True)
 
+        start = perf_counter()
         decoder_input_ids = None
         if context_ids is not None and fixed_ids is not None:
             decoder_input_ids = torch.cat((context_ids, fixed_ids.unsqueeze(0)),
@@ -265,7 +266,8 @@ if __name__ == '__main__':
             #    out_text += f'#sequences_scores: ' + ' '.join((f"{prob :.4f}" for prob in result['sequences_scores'])) + '\n' 
                         
         if return_time:
-            out_text += f'#model generation time: {result["model_time"] :.3f}s, all process time: {result["process_time"] :.3f}s\n'
+            out_text += f'#model generation time: {result["model_time"] :.3f}s, process time: {result["process_time"] :.3f}s\n'
+            out_text += f'#all process time: {perf_counter() - start :.3f}s\n'
         print(out_text,
               end = '')
         

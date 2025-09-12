@@ -1,58 +1,65 @@
 import sys
 sys.path.append('..')
+from accelerate import Accelerator
 from __init_var__ import *
+from kana2kanji.__init_var__ import *
+from kana2kanji.demo_merge import merge_generate
+from kana2kanji.learn import LMDataCollator
 from __learn__ import *
+from rapidfuzz.distance.Levenshtein import normalized_similarity
+from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 
-class LMCLADataset(LMDataset):
-    def __init__(self,
-                 input,
-                 target,
-                 counts):
-        super().__init__(input, target)
-        assert counts
-
-        self.range = range(len(counts))
-        self.last_indexes = [sum(counts[ : i + 1]) for i in self.range]
-
-    def __len__(self):
-        return self.last_indexes[-1]
-
+class LMCLBDataset(LMDataset):
     def __getitem__(self,
                     idx: int):
-        for i in self.range:
-            if idx < self.last_indexes[i]:
-                return {
-                    'input_ids': self.input[idx],
-                    'target': self.target[idx],
-                    'label': i
-                }
-            
+        return {
+            'input_ids': self.input[idx],
+            'target': self.target[idx],
+            'idx': idx
+        }
+  
 
-class LMCLADataCollator:
+class LMCLBStats:
     def __init__(self,
-                 tokenizer,
-                 prob_cut: float = 0,
-                 prob_target: float = 0,
-                 rng: torch.Generator = None):
-        assert tokenizer
-        assert prob_cut is not None and 0 <= prob_cut <= 1
-        assert prob_target is not None and 0 <= prob_target <= 1
+                 size: int):
+        assert size and size > 0
 
-        self.tokenizer = tokenizer
-        self.prob_cut = prob_cut
-        self.prob_target = prob_target
-        self.rng = rng
-        
-        self.p_cut = torch.tensor([1 - prob_cut, prob_cut / 2, prob_cut / 4, prob_cut / 4])
-        self.p_target = torch.tensor([1 - prob_target, prob_target / 2, prob_target / 4, prob_target / 4])
+        self.scores = torch.zeros(size)
+        #self.counts = torch.zeros(size,
+        #                          dtype = int)
+        self.sum_score = 0
+        self.steps = 0
 
+    def __len__(self):
+        return self.scores.shape[0]
+
+    def update(self,
+               idx: int,
+               score: float):
+        self.scores[idx] += score
+        #self.counts[idx] += 1
+        self.sum_score += score
+        self.steps += 1
+
+    def get_baseline(self,
+                     idx: int,
+                     epoch: int):
+        #count = self.counts[idx]
+        if epoch: #count:
+            return (self.scores[idx] / epoch).item() #count).item()
+        elif self.steps:
+            return self.sum_score / self.steps
+        else:
+            return 0.5
+    
+
+class LMCLBDataCollator(LMDataCollator):
     def __call__(self,
                  examples):
         prob_cut, prob_target, rng = self.prob_cut, self.prob_target, self.rng
         if prob_cut or prob_target:
-            assert isinstance(examples[0]['target'], list)
             if prob_cut:
                 flg_cut = torch.multinomial(self.p_cut,
                                             len(examples),
@@ -64,9 +71,9 @@ class LMCLADataCollator:
                                                replacement = True,
                                                generator = rng)
             
-        inputs, labels = [], []
+        inputs, targets, indexes = [], [], []
         for i, x in enumerate(examples):
-            input_ids, target, label = x['input_ids'], x['target'], x['label']
+            input_ids, target, idx = x['input_ids'], x['target'], x['idx']
             if prob_cut:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
@@ -82,6 +89,7 @@ class LMCLADataCollator:
                     input_ids, target = input_ids[index : ], target[index : ]
                 
             if prob_target:
+                raise NotImplementedError
                 flg = flg_target[i]
                 begin, end = 0, len(target)
                 if flg == 1 or flg == 3:
@@ -93,32 +101,32 @@ class LMCLADataCollator:
                                         end + 1,
                                         (1, ),
                                         generator = rng)[0]
-                assert NotImplementedError("learnA with prob_target is yet to be implemented!")
                 input_ids = target[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + target[end : ]
+                target = target[begin : end]
             
             if isinstance(target, list):
-                input_ids = ''.join(input_ids)
+                input_ids, target = ''.join(input_ids), ''.join(target)
             inputs.append(input_ids)
-            labels.append(label)
+            targets.append(target)
+            indexes.append(idx)
 
         tokenizer = self.tokenizer
         ret = tokenizer(inputs,
                         padding = True,
                         return_tensors = 'pt')
-        ret['labels'] = torch.LongTensor(labels)
-        return ret
+        return ret, inputs, targets, indexes
     
 
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--train_df', required=True, nargs='*', type=str)
-    parser.add_argument('--train_cls', required=True, nargs='*', type=int)
     parser.add_argument('--test_df', nargs='*', type=str)
-    parser.add_argument('--test_cls', nargs='*', type=int)
     parser.add_argument('modelname', type=str)
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
-    parser.add_argument('--class_num', type=int, default=None)
+    parser.add_argument('merge_type', type=str, choices=["a", "a'", "b", "c", "d", "d'", "e", "f", "g"])
+    parser.add_argument('--generate_models', type=str, nargs='+', required=True)
+    parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('--init_model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
     parser.add_argument('--random_seed', type=int, default=None)
@@ -135,14 +143,14 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
     train_df = args.train_df
-    train_cls = args.train_cls
     test_df = args.test_df
-    test_cls = args.test_cls
     modelname = args.modelname
     batch_size = args.batch_size
     str_lr = args.lr
     lr = float(str_lr)
-    class_num = args.class_num
+    merge_type = args.merge_type
+    generate_model_ids = args.generate_models
+    max_length = args.max_length
     epoch = args.epoch
     init_model = args.init_model
     random_seed = args.random_seed
@@ -158,21 +166,12 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
 
-    assert len(train_df) == len(train_cls), f'Lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
-    if test_df:
-        assert test_cls and len(test_df) == len(test_cls), f'Lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
-    else:
-        test_df, test_cls = [], []
     for df in train_df + test_df:
         assert df[-4 : ] == '.pkl'
-    assert (0 <= np.array(train_cls + test_cls)).all()
     assert batch_size > 0
     assert lr > 0
-    if class_num is None:
-        class_num = max(train_cls + test_cls) + 1
-    else:
-        assert class_num >= 2
-        assert (np.array(train_cls + test_cls) < class_num).all()
+    assert len(generate_model_ids) >= 2 
+    assert max_length is not None and (max_length > 0 or max_length == -1)
     assert epoch and epoch > 0
     assert random_seed is None or random_seed >= 0
     assert device_id is None or device_id >= -1
@@ -184,24 +183,24 @@ if __name__ == '__main__':
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
+        device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
+    else:
+        device = None
     if tf32:
         torch.backends.cuda.matmul.allow_tf32 = True
 
     #get train/test file path
-    train_dfs = [set() for _ in range(class_num)]
-    for df, cls in zip(train_df, train_cls):
+    train_dfs = set()
+    for df in train_df:
         new = glob.glob(df)
         assert new, f'No file found for train: {df}'
-        train_dfs[cls] = train_dfs[cls].union(new)
-    test_dfs = [set() for _ in range(class_num)]
-    for df, cls in zip(test_df, test_cls):
+        train_dfs = train_dfs.union(new)
+    test_dfs = set()
+    for df in test_df:
         new = glob.glob(df)
         assert new, f'No file found for test: {df}'
-        test_dfs[cls] = test_dfs[cls].union(new)
-    train_df, test_df = [list(s) for s in train_dfs], [list(s) for s in test_dfs]
-    if random_seed is not None:
-        train_df = [list(sorted(s)) for s in train_df]
-        test_df = [list(sorted(s)) for s in test_df]
+        test_dfs = test_dfs.union(new)
+    train_df, test_df = list(sorted(train_dfs)), list(sorted(test_dfs))
     print(train_df)
     print(test_df)
 
@@ -210,6 +209,7 @@ if __name__ == '__main__':
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
             random_seed = np.random.randint(1000000)
+            print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
     if init_model == 'bert-base':
@@ -218,6 +218,7 @@ if __name__ == '__main__':
         tag = ''
     dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
 
+    max_length_list = []
     exist_list = glob.glob(f'{dir_name}*')
     if exist_list:
         epoch_list = []
@@ -244,6 +245,8 @@ if __name__ == '__main__':
                       weight_decay = weight_decay)
         adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}/optimizer.pt',
                                          map_location = 'cpu'))
+        stats = torch.load(f'{dir_name}{resume_epoch}/stats.pt',
+                           map_location = 'cpu')
     else:
         resume_epoch = 0
         if random_seed is not None:
@@ -252,11 +255,11 @@ if __name__ == '__main__':
         if init_model == 'tohoku-nlp/bert-base-japanese-v3':
             tokenizer = BertJapaneseTokenizer.from_pretrained(init_model)
             model = BertForSequenceClassification.from_pretrained(init_model,
-                                                                  num_labels = class_num)
+                                                                  num_labels = len(generate_model_ids))
         elif init_model == 'bert-base':
             tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
             model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                                             num_labels = class_num))
+                                                                             num_labels = len(generate_model_ids)))
         else:
             config = AutoConfig.from_pretrained(init_model).architectures[0]
             if config == 'BertForPreTraining':
@@ -268,112 +271,251 @@ if __name__ == '__main__':
         adamw = AdamW(model.parameters(),
                       lr = lr,
                       weight_decay = weight_decay)
+        stats = None
+    if max_length != -1:
+        assert max_length <= tokenizer.model_max_length
+    else:
+        max_length_list.append(tokenizer.model_max_length)
+        
+    #generate models and tokenizer
+    #generate_tokenizer_dict = dict()
+    #generate_tokenizers, generate_models = [], []
+    generate_tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+    if max_length != -1:
+        assert max_length <= generate_tokenizer.model_max_length
+    else:
+        max_length_list.append(generate_tokenizer.model_max_length)
+
+    generate_model_dict = dict()
+    generate_models = []
+    for i, generate_model_id in enumerate(generate_model_ids):
+        if generate_model_id not in generate_model_dict:
+            #config = AutoConfig.from_pretrained(model_id).architectures[0]
+            #if config == 'T5ForConditionalGeneration':
+            #    if config not in tokenizer_dict:
+            #        tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+            #        tokenizer_dict[config] = tokenizer
+            #        if max_length != -1:
+            #            assert max_length <= tokenizer.model_max_length
+            #        else:
+            #            max_length_list.append(tokenizer.model_max_length)
+            #    tokenizers.append(tokenizer_dict[config])
+
+                generate_model_dict[generate_model_id] = T5ForConditionalGeneration.from_pretrained(generate_model_id)
+            
+            #elif config in ('GPT2LMHeadModel', 'GPT2Model'):
+            #    raise ValueError('GPT2 not implemented')
+            
+            #else:
+            #    raise ValueError(f'model architecture invalid: {config}')
+        
+        generate_models.append(generate_model_dict[generate_model_id])
+
+    if max_length == -1:
+        max_length = min(max_length_list)
         
     #train (epoch) loop
+    #torch.compile
+    accelerator = Accelerator(mixed_precision = 'fp16' if fp16 else 'bf16' if bf16 else 'no',
+                              step_scheduler_with_optimizer = False)
+    model, adamw = accelerator.prepare(model, adamw)
     rng = torch.Generator()
     for ep in range(resume_epoch, epoch):
         if random_seed is not None:
             rng.manual_seed(random_seed + ep)
 
-        optim_set_lr(adamw,
-                     lr * (lr_decay_ratio ** ep))
-        optim_arg = (adamw, get_constant_schedule(adamw))
+        model.train()
+        lr_ep = lr * (lr_decay_ratio ** ep)
+        optim_set_lr(adamw, lr_ep)
 
-        inputs, targets, counts = [], [], []
-        for dfs in train_df:
-            count = 0
-            for df in dfs:
-                print(f'\rEpoch {ep + 1}/{epoch} | loading: {df}',
-                      end = '')
-                with open(df, 'rb') as f:
-                    data = pickle.load(f)
-                inputs += data['input'].values.tolist()
-                targets += data['target'].values.tolist()
-                count += len(data)
-                del data
-            counts.append(count)
-
-        data = LMCLADataset(inputs, targets, counts)
+        inputs, targets = [], []
+        for df in train_df:
+            print(f'\rEpoch {ep + 1}/{epoch} | loading: {df}',
+                  end = '')
+            with open(df, 'rb') as f:
+                data = pickle.load(f)
+            if prob_cut or prob_target:
+                assert isinstance(data['target'][0], list)
+            else:
+                data = data.map(lambda x: ''.join(x))
+            inputs += data['input'].values.tolist()
+            targets += data['target'].values.tolist()
+            del data
+    
+        data = LMCLBDataset(inputs, targets)
+        if not stats:
+            stats = LMCLBStats(len(data))
+        else:
+            assert len(data) == len(stats)
         print(len(data))
-        del inputs, targets, counts
+        del inputs, targets
 
-        trainer = Trainer(
-            model = model,
-            args = TrainingArguments(
-                output_dir = working_dir,
-                do_train = True,
-                eval_strategy = 'no',
-                per_device_train_batch_size = batch_size,
-                learning_rate = lr * (lr_decay_ratio ** ep),
-                logging_steps = len(data) // batch_size // 100,
-                lr_scheduler_type = 'constant',
-                weight_decay = weight_decay,
-                num_train_epochs = 1,
-                save_strategy = 'no',
-                fp16 = fp16,
-                bf16 = bf16,
-                tf32 = tf32,
-                torch_compile = torch_compile,
-                report_to = 'none',
-                seed = random_seed + ep if random_seed is not None else 42
-            ),
-            train_dataset = data,
-            optimizers = optim_arg,
-            data_collator = LMCLADataCollator(tokenizer,
-                                              prob_cut,
-                                              prob_target,
-                                              rng)
-        )
-        print(trainer.train())
-        del data, trainer
+        dataloader = DataLoader(data,
+                                shuffle = True,
+                                generator = rng,
+                                batch_size = batch_size,
+                                collate_fn = LMCLBDataCollator(tokenizer,
+                                                               prob_cut,
+                                                               prob_target,
+                                                               rng))
+        dataloader = accelerator.prepare(dataloader)
+
+        loss_ep, score_ep, step_ep, print_next, data_size = 0, 0, 0, 1, len(data)
+        for encoding, inputs, targets, indexes in tqdm(dataloader):
+            output = model(**encoding)
+            probs = F.sigmoid(output.logits, -1)
+            
+            loss_batch = 0
+            for input, target, prob, idx in zip(inputs, targets, probs, indexes):
+                loss = 0
+                selected_models, selected_probs = [], []
+                for j, p in enumerate(prob):
+                    if p >= 0.5:
+                        selected_models.append(generate_models[j])
+                        selected_probs.append(p)
+                        loss += torch.log(p)
+                    else:
+                        loss += torch.log(1 - p)
+                
+                if selected_models:
+                    selected_probs = torch.tensor(selected_probs) - 0.5
+                    result = merge_generate(input,
+                                            selected_models,
+                                            generate_tokenizer,
+                                            merge_type,
+                                            selected_probs,
+                                            max_length = max_length,
+                                            #decoder_input_ids = None, #(add)
+                                            device = device,
+                                            skip_assertion = False, #True,
+                                            debug = True) #(remove)
+                    text = result['text']
+                else:
+                    text = input
+                
+                reward = normalized_similarity(text, target)
+                baseline = stats.get_baseline(idx, ep)
+                stats.update(idx, reward)
+                score_ep += reward
+
+                loss *= reward - baseline
+                loss_batch += loss
+
+            step_batch = len(indexes)
+            loss_ep += loss_batch.item()
+            loss_batch /= step_batch
+            adamw.zero_grad()
+            accelerator.backward(loss_batch)
+            adamw.step()
+
+            step_ep += step_batch
+            if step_ep >= int(data_size * print_next / 100):
+                print_dict = {
+                    'loss': f'{loss_ep / step_ep :.4f}',
+                    'reward': f'{score_ep / step_ep :.4f}',
+                    'learning_rate': lr_ep,
+                    'epoch': f'{ep + print_next / 200 :.2f}' 
+                }
+                print(f'\r{print_dict}')
+                print_next += 1
+            
+        print_dict = {
+            'loss': loss_ep / step_ep,
+            'reward': score_ep / step_ep
+        }
+        print(f'\n{print_dict}')
+        del data, dataloader
 
         model.save_pretrained(f'{dir_name}{ep + 1}')
         torch.save(adamw.state_dict(),
                    f'{dir_name}{ep + 1}/optimizer.pt')
+        torch.save(stats,
+                   f'{dir_name}{ep + 1}/stats.pt')
         
         if not test_df:
             continue
 
+        
         if random_seed is not None:
             rng.manual_seed(random_seed)
 
-        inputs, targets, counts = [], [], []
-        for dfs in test_df:
-            count = 0
-            for df in dfs:
-                print(f'\rEpoch {ep + 1}/{epoch} eval | loading: {df}',
-                      end = '')
-                with open(df, 'rb') as f:
-                    data = pickle.load(f)
-                inputs += data['input'].values.tolist()
-                targets += data['target'].values.tolist()
-                count += len(data)
-                del data
-            counts.append(count)
-        
-        data = LMCLADataset(inputs, targets, counts)
-        print(len(data))
-        del inputs, targets, counts
+        model.eval()
 
-        trainer = Trainer(
-            model = model,
-            args = TrainingArguments(
-                output_dir = working_dir,
-                per_device_eval_batch_size = batch_size,
-                fp16 = fp16,
-                bf16 = bf16,
-                tf32 = tf32,
-                torch_compile = torch.compile,
-                report_to = 'none',
-                seed = random_seed if random_seed is not None else 42
-            ),
-            data_collator = LMCLADataCollator(tokenizer,
-                                              prob_cut,
-                                              prob_target,
-                                              rng)
-        )
-        output = trainer.evaluate(eval_dataset = data)
-        print(output)
+        inputs, targets = [], []
+        for df in test_df:
+            print(f'\rEpoch {ep + 1}/{epoch} | loading: {df}',
+                  end = '')
+            with open(df, 'rb') as f:
+                data = pickle.load(f)
+            if prob_cut or prob_target:
+                assert isinstance(data['target'][0], list)
+            else:
+                data = data.map(lambda x: ''.join(x))
+            inputs += data['input'].values.tolist()
+            targets += data['target'].values.tolist()
+            del data
+    
+        data = LMCLBDataset(inputs, targets)
+        print(len(data))
+        del inputs, targets
+
+        dataloader = DataLoader(data,
+                                shuffle = True,
+                                generator = rng,
+                                batch_size = batch_size,
+                                collate_fn = LMCLBDataCollator(tokenizer,
+                                                               prob_cut,
+                                                               prob_target,
+                                                               rng))
+        dataloader = accelerator.prepare(dataloader)
+
+        loss_ep, score_ep = 0, 0
+        for encoding, inputs, targets, indexes in tqdm(dataloader):
+            output = model(**encoding)
+            probs = F.sigmoid(output.logits, -1)
+            
+            loss_batch = 0
+            for input, target, prob, idx in zip(inputs, targets, probs, indexes):
+                loss = 0
+                selected_models, selected_probs = [], []
+                for j, p in enumerate(prob):
+                    if p >= 0.5:
+                        selected_models.append(generate_models[j])
+                        selected_probs.append(p)
+                        loss += torch.log(p)
+                    else:
+                        loss += torch.log(1 - p)
+                
+                if selected_models:
+                    selected_probs = torch.tensor(selected_probs) - 0.5
+                    result = merge_generate(input,
+                                            selected_models,
+                                            generate_tokenizer,
+                                            merge_type,
+                                            selected_probs,
+                                            max_length = max_length,
+                                            #decoder_input_ids = None, #(add)
+                                            device = device,
+                                            skip_assertion = False, #True,
+                                            debug = True) #(remove)
+                    text = result['text']
+                else:
+                    text = input
+                
+                reward = normalized_similarity(text, target)
+                score_ep += reward
+
+                loss *= reward
+                loss_batch += loss
+
+            loss_ep += loss_batch.item()
+            
+        print_dict = {
+            'loss': loss_ep / len(data),
+            'reward': score_ep / len(data)
+        }
+        print(f'\n{print_dict}')
+        del data, dataloader
 
         with open(f'{working_dir}/loss.txt', 'a') as f:
-            f.write(f'Epoch {ep + 1}: {output['eval_loss']}\n')
+            f.write(f'Epoch {ep + 1}: {loss_ep / len(data)} {score_ep / len(data)}\n')

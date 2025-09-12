@@ -74,7 +74,7 @@ def _merge_generate(text: str,
     decoder_input_str = tokenizer.decode(decoder_input_ids[0],
                                          skip_special_tokens = True) if decoder_input_ids is not None else ''
     decoder_input_str_length = len(decoder_input_str)
-    for i, model in enumerate(models):
+    for model in models:
         result = generate(text,
                           model,
                           tokenizer,
@@ -179,13 +179,16 @@ def merge_generate(text: str,
     merge_type = merge_type.lower()
     selected_indexes = list(range(len(models)))
     if classifier_probs is not None and model_cut_with_threshold is not None:
-        selected_indexes = (classifier_probs >= model_cut_with_threshold).nonzero().squzeeze(-1)
-        if not selected_indexes:
+        selected_indexes = (classifier_probs >= model_cut_with_threshold).nonzero().squeeze(-1)
+        if not selected_indexes.shape[0]:
             if one_model_at_least:
                 selected_indexes = torch.LongTensor([classifier_probs.argmax(-1).item()])
             else:
+                decoder_input_str = tokenizer.decode(decoder_input_ids[0],
+                                                     skip_special_tokens = True) if decoder_input_ids is not None else ''
+                assert text.startswith(decoder_input_str)
                 result = {
-                    'text': text,
+                    'text': text[len(decoder_input_str) : ],
                     'selected_models': []
                 }
                 if return_each_result:
@@ -200,14 +203,14 @@ def merge_generate(text: str,
                     result['process_time'] = perf_counter() - start
                 return result
 
-        models = (models[i] for i in selected_indexes)
+        models = [models[i] for i in selected_indexes]
         classifier_probs = classifier_probs[selected_indexes] - model_cut_with_threshold
         selected_indexes = selected_indexes.numpy().tolist()
     
     if merge_type == "b":
         max_index = classifier_probs.argmax(-1).item()
         selected_indexes = [selected_indexes[max_index]]
-        models = (models[max_index], )
+        models = [models[max_index]]
         classifier_probs = None
     elif merge_type in ("a", "a'", "c", "f"):
         classifier_probs = None
@@ -251,7 +254,7 @@ if __name__ == '__main__':
     #parser.add_argument('--tf32', action='store_true')
     #parser.add_argument('--torch_compile', action='store_true')
     parser.add_argument('--time', '-t', action='store_true', help='print processing time')
-    parser.add_argument('--verbose', default=1)
+    parser.add_argument('--verbose', type=int, default=1)
     parser.add_argument('--num_beams', type=int, default=1, help='need to satisfy num_beams >= topk')
     parser.add_argument('--debug', '-d', action='store_true')
 
@@ -282,7 +285,8 @@ if __name__ == '__main__':
         names = [f'Model{i + 1}' for i in range(len(model_ids))]
     if merge_type in ("b", "d", "d'", "e", "g"):
         assert classifier_id
-    assert sum([classifier_A, classifier_B]) == 1, 'one of "-A" and "-B" must be specified'
+    if classifier_id:
+        assert sum([classifier_A, classifier_B]) == 1, 'one of "-A" and "-B" must be specified'
     assert threshold is None or 0 <= threshold <= 1
     assert max_length is not None and (max_length > 0 or max_length == -1)
     assert device_id is None or device_id >= -1
@@ -347,16 +351,19 @@ if __name__ == '__main__':
             max_length_list.append(classifier_tokenizer.model_max_length)
 
         classifier = BertForSequenceClassification.from_pretrained(classifier_id)
+    else:
+        classifier = None
 
     if max_length == -1:
         max_length = min(max_length_list)
     
     #initialize
-    classify(' ',
-             classifier,
-             classifier_tokenizer,
-             classifier_B,
-             device = device)
+    if classifier:
+        classify(' ',
+                 classifier,
+                 classifier_tokenizer,
+                 classifier_B,
+                 device = device)
     merge_generate(' ',
                    models,
                    tokenizer,
@@ -387,6 +394,7 @@ if __name__ == '__main__':
         if not text:
             continue
 
+        start = perf_counter()
         if context:
             text = cont + text
             context_ids = tokenizer(tokenizer.pad_token + cont,
@@ -416,7 +424,7 @@ if __name__ == '__main__':
                                 one_model,
                                 max_length,
                                 return_time,
-                                verbose or debug,
+                                return_time or verbose,
                                 num_beams,
                                 context_ids,
                                 device,
@@ -433,20 +441,26 @@ if __name__ == '__main__':
                 names_ = [names[i] for i in selected_indexes]
                 names_, _, max_count = names_space(names_)
                 for model, name, text_, seq, probs in zip(models_, names_, result['each_text'], result['each_seq'], result['each_probs']):
-                    if context and not print_context:
-                        assert text_.startswith(cont)
-                        text_ = text_[len(cont) : ]
+                    if context and print_context:
+                        text_ = cont + text_
                     out_text += f'#{name}: {text_}\n'
 
                     if debug:
                         tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
                         out_text += f'#{" " * (max_count + 2)}{" ".join(f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))}\n'
 
-            out_text += f'-> {result["text"]}\n'
+        text = result['text']
+        if context and print_context:
+            text = cont + text
+        if verbose:
+            out_text += f'-> {text}\n'
         else:
-            out_text += f'{result["text"]}\n'
+            out_text += f'{text}\n'
 
         if return_time:
-            out_text += f'#model (generation, all process) time: {" ".join(f"({t1 :.3f}s, {t2 :.3f}s)" for t1, t2 in zip(result["each_model_time"], result["each_process_time"]))}\n#merge time: {result["merge_time"] :.3f}s, all process time: {result["process_time"] :.3f}s\n'
+            if result['each_model_time']:
+                out_text += f'#model (generation, process) time: {" ".join(f"({t1 :.3f}s, {t2 :.3f}s)" for t1, t2 in zip(result["each_model_time"], result["each_process_time"]))}\n'
+            out_text += f'#merge time: {result["merge_time"] :.3f}s, process time: {result["process_time"] :.3f}s\n'
+            out_text += f'#all process time: {perf_counter() - start :.3f}s\n'
         print(out_text,
               end = '\n' if verbose else '')
