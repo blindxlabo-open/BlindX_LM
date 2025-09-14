@@ -347,7 +347,7 @@ if __name__ == '__main__':
             stats = LMCLBStats(len(data))
         else:
             assert len(data) == len(stats)
-        print(len(data))
+        print(f'\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,
@@ -456,7 +456,7 @@ if __name__ == '__main__':
             del data
     
         data = LMCLBDataset(inputs, targets)
-        print(len(data))
+        print(f'\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,

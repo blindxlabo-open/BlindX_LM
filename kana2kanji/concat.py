@@ -1,30 +1,43 @@
 import sys
 sys.path.append('..')
 from __init__ import *
-from __learn__ import glob_with_sorted_num
-from create import create_df
+from create import (
+    create_df,
+    glob_with_sorted_num
+)
 
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('dir_name', type=str)
+    parser.add_argument('dir_name', nargs='+', type=str)
+    parser.add_argument('--savedir_name', type=str, default=None)
     parser.add_argument('--verbose', type=int, default=1)
 
     args = parser.parse_args()
     dir_name = args.dir_name
+    savedir_name = args.savedir_name
     verbose = args.verbose
 
-    files = glob_with_sorted_num(dir_name)
-    assert files, f'No files are found. Check dir_name and try again: {dir_name}'
+    if len(dir_name) != 1:
+        assert savedir_name
+    else:
+        savedir_name = dir_name
+
+    files = []
+    for name in dir_name:
+        new = glob_with_sorted_num(name)
+        assert new, f'No files are found. Check dir_name and try again: {name}'
+        files += new
+
     data = create_df()
     for df in files:
         if verbose:
             print(df)
         with open(df, 'rb') as f:
             new = pickle.load(f)
-        data = pd.concat([data, new],
+        data = pd.concat((data, new),
                          axis = 0,
                          ignore_index = True)
 
-    with open(f'{dir_name}.pkl', 'wb') as f:
+    with open(f'{savedir_name}.pkl', 'wb') as f:
         pickle.dump(data, f)

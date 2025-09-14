@@ -300,7 +300,7 @@ if __name__ == '__main__':
             counts.append(count)
 
         data = LMCLADataset(inputs, targets, counts)
-        print(len(data))
+        print(f'\n{len(data)}')
         del inputs, targets, counts
 
         trainer = Trainer(
@@ -366,7 +366,7 @@ if __name__ == '__main__':
             counts.append(count)
         
         data = LMCLADataset(inputs, targets, counts)
-        print(len(data))
+        print(f'\n{len(data)}')
         del inputs, targets, counts
 
         trainer = Trainer(
