@@ -234,7 +234,7 @@ if __name__ == '__main__':
         resume_epoch = max(epoch_list)
 
         config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}').architectures[0]
-        if config == 'BertForPreTraining':
+        if config == 'BertForSequenceClassification':
             tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
             model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}')
         else:
@@ -330,7 +330,7 @@ if __name__ == '__main__':
 
         inputs, targets = [], []
         for df in train_df:
-            print(f'\rEpoch {ep + 1}/{epoch} | loading: {df}',
+            print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {df}',
                   end = '')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
@@ -347,7 +347,7 @@ if __name__ == '__main__':
             stats = LMCLBStats(len(data))
         else:
             assert len(data) == len(stats)
-        print(f'\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Train\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,
@@ -443,7 +443,7 @@ if __name__ == '__main__':
 
         inputs, targets = [], []
         for df in test_df:
-            print(f'\rEpoch {ep + 1}/{epoch} | loading: {df}',
+            print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {df}',
                   end = '')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
@@ -456,7 +456,7 @@ if __name__ == '__main__':
             del data
     
         data = LMCLBDataset(inputs, targets)
-        print(f'\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,

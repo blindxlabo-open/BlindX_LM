@@ -246,7 +246,7 @@ if __name__ == '__main__':
         optim_arg = (adamw, get_constant_schedule(adamw))
 
         for i, df in enumerate(train_df):
-            print(f'\nEpoch {ep + 1}/{epoch} | {i + 1}/{len(train_df)}: {df}')
+            print(f'\nEpoch {ep + 1}/{epoch} | Train {i + 1}/{len(train_df)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
             if prob_cut or prob_target:
@@ -298,7 +298,7 @@ if __name__ == '__main__':
             rng.manual_seed(random_seed)
         all_loss, all_steps = 0, 0
         for i, df in enumerate(test_df):
-            print(f'\nEpoch {ep + 1}/{epoch} | {i + 1}/{len(test_df)}: {df}')
+            print(f'\nEpoch {ep + 1}/{epoch} | Evaluate {i + 1}/{len(test_df)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
             if not prob_cut and not prob_target:
