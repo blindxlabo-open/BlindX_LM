@@ -328,9 +328,11 @@ if __name__ == '__main__':
         lr_ep = lr * (lr_decay_ratio ** ep)
         optim_set_lr(adamw, lr_ep)
 
+        print_dfs, _, max_count = str_with_space(train_df)
+
         inputs, targets = [], []
-        for df in train_df:
-            print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {df}',
+        for df, print_df in zip(train_df, print_dfs):
+            print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {print_df}',
                   end = '')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
@@ -347,7 +349,7 @@ if __name__ == '__main__':
             stats = LMCLBStats(len(data))
         else:
             assert len(data) == len(stats)
-        print(f'\rEpoch {ep + 1}/{epoch} | Train\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Train{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,
@@ -441,9 +443,11 @@ if __name__ == '__main__':
 
         model.eval()
 
+        print_dfs, _, max_count = str_with_space(test_df)
+
         inputs, targets = [], []
-        for df in test_df:
-            print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {df}',
+        for df, print_df in zip(test_df, print_dfs):
+            print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {print_df}',
                   end = '')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
@@ -456,7 +460,7 @@ if __name__ == '__main__':
             del data
     
         data = LMCLBDataset(inputs, targets)
-        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets
 
         dataloader = DataLoader(data,

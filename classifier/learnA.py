@@ -278,11 +278,17 @@ if __name__ == '__main__':
                      lr * (lr_decay_ratio ** ep))
         optim_arg = (adamw, get_constant_schedule(adamw))
 
+        print_dfs = []
+        for dfs in train_df:
+            print_dfs += dfs
+        print_dfs, _, max_count = str_with_space(print_dfs)
+
         inputs, targets, counts = [], [], []
+        index = 0
         for dfs in train_df:
             count = 0
             for df in dfs:
-                print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {df}',
+                print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {print_dfs[index]}',
                       end = '')
                 with open(df, 'rb') as f:
                     data = pickle.load(f)
@@ -296,11 +302,12 @@ if __name__ == '__main__':
                     data = data.map(lambda x: ''.join(x))
                 inputs += data['input'].values.tolist()
                 count += len(data)
+                index += 1
                 del data
             counts.append(count)
 
         data = LMCLADataset(inputs, targets, counts)
-        print(f'\rEpoch {ep + 1}/{epoch} | Train\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Train{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets, counts
 
         trainer = Trainer(
@@ -344,11 +351,17 @@ if __name__ == '__main__':
         if random_seed is not None:
             rng.manual_seed(random_seed)
 
+        print_dfs = []
+        for dfs in train_df:
+            print_dfs += dfs
+        print_dfs, _, max_count = str_with_space(print_dfs)
+
         inputs, targets, counts = [], [], []
+        index = 0
         for dfs in test_df:
             count = 0
             for df in dfs:
-                print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {df}',
+                print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {print_dfs[index]}',
                       end = '')
                 with open(df, 'rb') as f:
                     data = pickle.load(f)
@@ -362,11 +375,12 @@ if __name__ == '__main__':
                     data = data.map(lambda x: ''.join(x))
                 inputs += data['input'].values.tolist()
                 count += len(data)
+                index += 1
                 del data
             counts.append(count)
         
         data = LMCLADataset(inputs, targets, counts)
-        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate\n{len(data)}')
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets, counts
 
         trainer = Trainer(

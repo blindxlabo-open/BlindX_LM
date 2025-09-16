@@ -8,7 +8,6 @@ from merge.merge_algorithm import (
     merge_algorithm3,
     merge_algorithm4
 )
-from unicodedata import east_asian_width
 
 
 def classify(text: str,
@@ -44,18 +43,7 @@ def classify(text: str,
         result['model_time'] = end2 - start2
         result['process_time'] = perf_counter() - start
 
-    return result    
-
-
-def names_space(names: list,
-                right: bool = False):
-    counts = []
-    for name in names:
-        counts.append(sum([2 if east_asian_width(c) in 'FWA' else 1 for c in name]))
-    ret, max_count = [], max(counts)
-    for name, count in zip(names, counts):
-        ret.append(' ' * (max_count - count) + name if right else name + ' ' * (max_count - count))
-    return ret, counts, max_count
+    return result
 
 
 def _merge_generate(text: str,
@@ -439,7 +427,7 @@ if __name__ == '__main__':
             else:
                 models_ = [models[i] for i in selected_indexes]
                 names_ = [names[i] for i in selected_indexes]
-                names_, _, max_count = names_space(names_)
+                names_, _, max_count = str_with_space(names_)
                 for model, name, text_, seq, probs in zip(models_, names_, result['each_text'], result['each_seq'], result['each_probs']):
                     if context and print_context:
                         text_ = cont + text_
