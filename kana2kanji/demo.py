@@ -49,10 +49,10 @@ def generate(text: str,
     sequences = output.sequences.to('cpu')
     logits = torch.stack(output.logits).to('cpu')
     result = {
-        'texts': tokenizer.batch_decode(
-            torch.where(sequences >= tokenizer.total_vocab_size, tokenizer.unk_token_id, sequences),
-            skip_special_tokens = True
-            ),
+        'texts': tokenizer.batch_decode(torch.where(sequences >= tokenizer.total_vocab_size,
+                                                    tokenizer.unk_token_id,
+                                                    sequences),
+                                        skip_special_tokens = True),
         'logits': logits
     }
     sequences = sequences[ : , decoder_input_length : ]

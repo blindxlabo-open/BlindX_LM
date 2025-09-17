@@ -6,6 +6,7 @@ from __learn__ import glob_with_sorted_num
 
 def create_df(inputs: list = [],
               targets: list = []):
+    assert inputs is not None and targets is not None and len(inputs) == len(targets)
     return pd.DataFrame({
         'input': inputs,
         'target': targets
@@ -49,8 +50,8 @@ def add_data(path: str,
         temp_input_length, temp_target_length = 0, 0
         cut = [-1] + cut + [len(target) - 1]
         for c1, c2 in zip(cut[ : -1], cut[1 : ]):
-            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
-            temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
+            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1 : c2 + 1]
+            temp_i_length, temp_t_length = sum(len(x) for x in temp_i), sum(len(x) for x in temp_t)
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
                 if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     train_inputs.append(''.join(temp_input) if str_type else temp_input)
@@ -78,8 +79,8 @@ def add_data(path: str,
         temp_input_length, temp_target_length = 0, 0
         cut = [-1] + cut + [len(target) - 1]
         for c1, c2 in zip(cut[ : -1], cut[1 : ]):
-            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
-            temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
+            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1 : c2 + 1]
+            temp_i_length, temp_t_length = sum(len(x) for x in temp_i), sum(len(x) for x in temp_t)
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
                 if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     val_inputs.append(''.join(temp_input) if str_type else temp_input)
@@ -107,8 +108,8 @@ def add_data(path: str,
         temp_input_length, temp_target_length = 0, 0
         cut = [-1] + cut + [len(target) - 1]
         for c1, c2 in zip(cut[ : -1], cut[1 : ]):
-            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1: c2 + 1]
-            temp_i_length, temp_t_length = sum([len(x) for x in temp_i]), sum([len(x) for x in temp_t])
+            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1 : c2 + 1]
+            temp_i_length, temp_t_length = sum(len(x) for x in temp_i), sum(len(x) for x in temp_t)
             if max_size and (temp_input_length + temp_i_length > max_size or temp_target_length + temp_t_length > max_size):
                 if temp_target and temp_input and (''.join(temp_target), ''.join(temp_input)) not in history_dict:
                     test_inputs.append(''.join(temp_input) if str_type else temp_input)

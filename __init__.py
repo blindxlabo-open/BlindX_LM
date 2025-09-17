@@ -5,8 +5,8 @@ import os
 import pandas as pd
 import pickle
 import random
-import torch
 from time import perf_counter
+import torch
 from tqdm import tqdm
 from unicodedata import east_asian_width
 

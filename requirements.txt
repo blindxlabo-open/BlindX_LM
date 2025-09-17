@@ -20,6 +20,7 @@ huggingface-hub==0.34.4
 jaconv==0.4.0
 beautifulsoup4==4.13.5
 openai==1.107.0
+openpyxl==3.1.5
 
 librosa==0.11.0
 soundfile==0.13.1
