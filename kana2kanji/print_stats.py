@@ -23,10 +23,10 @@ if __name__ == '__main__':
             'target_length': [],
             'words': [],
         },
-        dtype = int
+        dtype = 'uint64'
     )
     words_unavailable = []
-    for df in files:
+    for df in sorted(files):
         if verbose:
             print(df)
         with open(df, 'rb') as f:
@@ -55,6 +55,6 @@ if __name__ == '__main__':
     print('\nlength stats:')
     print(data.describe(percentiles = np.arange(0.9, 1., 0.01)))
     print('\nsum:')
-    print(data.sum().astype(int))
+    print(data.sum().astype('uint64'))
     print('\ncount:')
-    print(data.count().astype(int))
+    print(len(data))
