@@ -161,6 +161,7 @@ if __name__ == '__main__':
     max_size = args.max_size
     random_seed = args.random_seed
     verbose = args.verbose
+    
     assert 0 <= val_r < 1
     assert 0 <= test_r < 1
     assert 0 <= val_r + test_r < 1

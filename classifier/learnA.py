@@ -71,27 +71,27 @@ class LMCLADataCollator:
                     index = torch.randint(1,
                                           len(input_ids) + 1,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, target = input_ids[ : index], target[ : index] if target else None
                 if cut == 2 or cut == 3:
                     index = torch.randint(len(input_ids),
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, target = input_ids[index : ], target[index : ] if target else None
                 
             if prob_target:
+                raise NotImplementedError
                 flg = flg_target[i]
                 begin, end = 0, len(target)
                 if flg == 1 or flg == 3:
                     begin = torch.randint(end,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                 if flg == 2 or flg == 3:
                     end = torch.randint(begin + 1,
                                         end + 1,
                                         (1, ),
-                                        generator = rng)[0]
-                raise NotImplementedError("learnA with prob_target is yet to be implemented!")
+                                        generator = rng)
                 input_ids = target[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + target[end : ]
             
             if isinstance(input_ids, list):
@@ -109,15 +109,15 @@ class LMCLADataCollator:
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('--train_df', required=True, nargs='*', type=str)
-    parser.add_argument('--train_cls', required=True, nargs='*', type=int)
+    parser.add_argument('--train_df', required=True, nargs='+', type=str)
+    parser.add_argument('--train_cls', required=True, nargs='+', type=int)
     parser.add_argument('--test_df', nargs='*', type=str)
     parser.add_argument('--test_cls', nargs='*', type=int)
     parser.add_argument('modelname', type=str)
+    parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
     parser.add_argument('--class_num', type=int, default=None)
-    parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('--init_model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
     parser.add_argument('--random_seed', type=int, default=None)
     parser.add_argument('--device_id', type=int, default=None)
@@ -137,11 +137,11 @@ if __name__ == '__main__':
     test_df = args.test_df
     test_cls = args.test_cls
     modelname = args.modelname
+    epoch = args.epoch
     batch_size = args.batch_size
     str_lr = args.lr
     lr = float(str_lr)
     class_num = args.class_num
-    epoch = args.epoch
     init_model = args.init_model
     random_seed = args.random_seed
     device_id = args.device_id
@@ -156,14 +156,13 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
 
-    assert len(train_df) == len(train_cls), f'Lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
+    assert len(train_df) == len(train_cls), f'lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
     if test_df:
-        assert test_cls and len(test_df) == len(test_cls), f'Lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
+        assert test_cls and len(test_df) == len(test_cls), f'lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
     else:
-        test_df, test_cls = [], []
-    for df in train_df + test_df:
-        assert df[-4 : ] == '.pkl'
+        test_cls = []
     assert (0 <= np.array(train_cls + test_cls)).all()
+    assert epoch > 0
     assert batch_size > 0
     assert lr > 0
     if class_num is None:
@@ -171,7 +170,6 @@ if __name__ == '__main__':
     else:
         assert class_num >= 2
         assert (np.array(train_cls + test_cls) < class_num).all()
-    assert epoch and epoch > 0
     assert random_seed is None or random_seed >= 0
     assert device_id is None or device_id >= -1
     assert working_dir
@@ -186,28 +184,29 @@ if __name__ == '__main__':
         torch.backends.cuda.matmul.allow_tf32 = True
 
     #get train/test file path
-    train_dfs = [set() for _ in range(class_num)]
+    train_dfs, train_dict = [[] for _ in range(class_num)], set()
     for df, cls in zip(train_df, train_cls):
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for train: {df}'
-        train_dfs[cls] = train_dfs[cls].union(new)
-    test_dfs = [set() for _ in range(class_num)]
+        train_dfs[cls] += new
+        train_dict.update(new)
+    test_dfs, test_dict = [[] for _ in range(class_num)], set()
     for df, cls in zip(test_df, test_cls):
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for test: {df}'
-        test_dfs[cls] = test_dfs[cls].union(new)
-    train_df, test_df = [list(s) for s in train_dfs], [list(s) for s in test_dfs]
-    if random_seed is not None:
-        train_df = [list(sorted(s)) for s in train_df]
-        test_df = [list(sorted(s)) for s in test_df]
-    print(train_df)
-    print(test_df)
+        test_dfs[cls] += new
+        test_dict.update(new)
+    assert sum(len(x) for x in train_dfs) == len(train_dict), 'duplicate train file found'
+    assert sum(len(x) for x in test_dfs) == len(test_dict), 'duplicate test file found'
+    print(train_dfs)
+    print(test_dfs)
 
     #define random seed for each epoch
     if random_seed is not None:
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
-            random_seed = np.random.randint(1000000)
+            random_seed = torch.randint(1000000,
+                                        (1, )).item()
             print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
@@ -279,13 +278,13 @@ if __name__ == '__main__':
         optim_arg = (adamw, get_constant_schedule(adamw))
 
         print_dfs = []
-        for dfs in train_df:
+        for dfs in train_dfs:
             print_dfs += dfs
         print_dfs, _, max_count = str_with_space(print_dfs)
 
         inputs, targets, counts = [], [], []
         index = 0
-        for dfs in train_df:
+        for dfs in train_dfs:
             count = 0
             for df in dfs:
                 print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {print_dfs[index]}',
@@ -307,8 +306,8 @@ if __name__ == '__main__':
             counts.append(count)
 
         data = LMCLADataset(inputs, targets, counts)
-        print(f'\rEpoch {ep + 1}/{epoch} | Train{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets, counts
+        print(f'\rEpoch {ep + 1}/{epoch} | Train{" " * (10 + max_count)}\n{len(data)}')
 
         trainer = Trainer(
             model = model,
@@ -352,13 +351,13 @@ if __name__ == '__main__':
             rng.manual_seed(random_seed)
 
         print_dfs = []
-        for dfs in train_df:
+        for dfs in test_dfs:
             print_dfs += dfs
         print_dfs, _, max_count = str_with_space(print_dfs)
 
         inputs, targets, counts = [], [], []
         index = 0
-        for dfs in test_df:
+        for dfs in test_dfs:
             count = 0
             for df in dfs:
                 print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {print_dfs[index]}',
@@ -380,8 +379,8 @@ if __name__ == '__main__':
             counts.append(count)
         
         data = LMCLADataset(inputs, targets, counts)
-        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets, counts
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
 
         trainer = Trainer(
             model = model,

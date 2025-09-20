@@ -80,12 +80,12 @@ class LMCLBDataCollator(LMDataCollator):
                     index = torch.randint(1,
                                           len(target) + 1,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, target = input_ids[ : index], target[ : index]
                 if cut == 2 or cut == 3:
                     index = torch.randint(len(target),
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, target = input_ids[index : ], target[index : ]
                 
             if prob_target:
@@ -95,12 +95,12 @@ class LMCLBDataCollator(LMDataCollator):
                 if flg == 1 or flg == 3:
                     begin = torch.randint(end,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                 if flg == 2 or flg == 3:
                     end = torch.randint(begin + 1,
                                         end + 1,
                                         (1, ),
-                                        generator = rng)[0]
+                                        generator = rng)
                 input_ids = target[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + target[end : ]
                 target = target[begin : end]
             
@@ -119,15 +119,15 @@ class LMCLBDataCollator(LMDataCollator):
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('--train_df', required=True, nargs='*', type=str)
+    parser.add_argument('--train_df', required=True, nargs='+', type=str)
     parser.add_argument('--test_df', nargs='*', type=str)
     parser.add_argument('modelname', type=str)
+    parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
     parser.add_argument('merge_type', type=str, choices=["a", "a'", "b", "c", "d", "d'", "e", "f", "g"])
     parser.add_argument('--generate_models', type=str, nargs='+', required=True)
     parser.add_argument('--max_length', type=int, default=256)
-    parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('--init_model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
     parser.add_argument('--random_seed', type=int, default=None)
     parser.add_argument('--device_id', type=int, default=None)
@@ -145,13 +145,13 @@ if __name__ == '__main__':
     train_df = args.train_df
     test_df = args.test_df
     modelname = args.modelname
+    epoch = args.epoch
     batch_size = args.batch_size
     str_lr = args.lr
     lr = float(str_lr)
     merge_type = args.merge_type
     generate_model_ids = args.generate_models
     max_length = args.max_length
-    epoch = args.epoch
     init_model = args.init_model
     random_seed = args.random_seed
     device_id = args.device_id
@@ -166,13 +166,11 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
 
-    for df in train_df + test_df:
-        assert df[-4 : ] == '.pkl'
+    assert epoch > 0
     assert batch_size > 0
     assert lr > 0
     assert len(generate_model_ids) >= 2 
     assert max_length is not None and (max_length > 0 or max_length == -1)
-    assert epoch and epoch > 0
     assert random_seed is None or random_seed >= 0
     assert device_id is None or device_id >= -1
     assert working_dir
@@ -185,30 +183,32 @@ if __name__ == '__main__':
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
     else:
-        device = None
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
     if tf32:
         torch.backends.cuda.matmul.allow_tf32 = True
 
     #get train/test file path
-    train_dfs = set()
+    train_dfs = []
     for df in train_df:
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for train: {df}'
-        train_dfs = train_dfs.union(new)
-    test_dfs = set()
+        train_dfs += new
+    test_dfs = []
     for df in test_df:
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for test: {df}'
-        test_dfs = test_dfs.union(new)
-    train_df, test_df = list(sorted(train_dfs)), list(sorted(test_dfs))
-    print(train_df)
-    print(test_df)
-
+        test_dfs += new
+    assert len(train_dfs) == len(set(train_dfs)), 'duplicate file found for train_df'
+    assert len(test_dfs) == len(set(test_dfs)), 'duplicate file found for test_df'
+    print(train_dfs)
+    print(test_dfs)
+    
     #define random seed for each epoch
     if random_seed is not None:
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
-            random_seed = np.random.randint(1000000)
+            random_seed = torch.randint(1000000,
+                                        (1, )).item()
             print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
@@ -328,10 +328,10 @@ if __name__ == '__main__':
         lr_ep = lr * (lr_decay_ratio ** ep)
         optim_set_lr(adamw, lr_ep)
 
-        print_dfs, _, max_count = str_with_space(train_df)
+        print_dfs, _, max_count = str_with_space(train_dfs)
 
         inputs, targets = [], []
-        for df, print_df in zip(train_df, print_dfs):
+        for df, print_df in zip(train_dfs, print_dfs):
             print(f'\rEpoch {ep + 1}/{epoch} | Train loading: {print_df}',
                   end = '')
             with open(df, 'rb') as f:
@@ -345,12 +345,12 @@ if __name__ == '__main__':
             del data
     
         data = LMCLBDataset(inputs, targets)
+        del inputs, targets
         if not stats:
             stats = LMCLBStats(len(data))
         else:
             assert len(data) == len(stats)
         print(f'\rEpoch {ep + 1}/{epoch} | Train{" " * (10 + max_count)}\n{len(data)}')
-        del inputs, targets
 
         dataloader = DataLoader(data,
                                 shuffle = True,
@@ -434,7 +434,7 @@ if __name__ == '__main__':
         torch.save(stats,
                    f'{dir_name}{ep + 1}/stats.pt')
         
-        if not test_df:
+        if not test_dfs:
             continue
 
         
@@ -443,10 +443,10 @@ if __name__ == '__main__':
 
         model.eval()
 
-        print_dfs, _, max_count = str_with_space(test_df)
+        print_dfs, _, max_count = str_with_space(test_dfs)
 
         inputs, targets = [], []
-        for df, print_df in zip(test_df, print_dfs):
+        for df, print_df in zip(test_dfs, print_dfs):
             print(f'\rEpoch {ep + 1}/{epoch} | Evaluate loading: {print_df}',
                   end = '')
             with open(df, 'rb') as f:
@@ -460,8 +460,8 @@ if __name__ == '__main__':
             del data
     
         data = LMCLBDataset(inputs, targets)
-        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
         del inputs, targets
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
 
         dataloader = DataLoader(data,
                                 shuffle = True,

@@ -35,7 +35,7 @@ class LMDataset(Dataset):
         }
     
 
-def glob_with_sorted_num(dir_name: str):
+def glob_with_sorted_num(dir_name: str) -> list:
     assert dir_name
 
     pkl_list = glob.glob(dir_name + '_*.pkl')
@@ -51,13 +51,15 @@ def glob_with_sorted_num(dir_name: str):
         except ValueError:
             print('pkl removed: ' + pkl)
             del pkl_list[i]
-    if os.path.exists(dir_name + '.pkl'):
-        pkl_list.append(dir_name + '.pkl')
-        num_list.append(0)
-    assert pkl_list and len(pkl_list) == len(num_list)
-    num_list = np.argsort(num_list)
-    pkl_list = np.asarray(pkl_list)[num_list]
-    return pkl_list.tolist()
+    if pkl_list:
+        assert not os.path.exists(dir_name + '.pkl'), f'Both {dir_name}.pkl and {dir_name}_*.pkl cannot be exist. Remove one of them.'
+        num_list = np.argsort(num_list)
+        pkl_list = np.asarray(pkl_list)[num_list]
+        return pkl_list.tolist()
+    elif os.path.exists(dir_name + '.pkl'):
+        return [dir_name + '.pkl']
+    else:
+        return []
 
 
 def optim_set_lr(optimizer,

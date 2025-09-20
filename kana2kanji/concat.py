@@ -28,6 +28,7 @@ if __name__ == '__main__':
         new = glob_with_sorted_num(name)
         assert new, f'No files are found. Check dir_name and try again: {name}'
         files += new
+    assert len(files) == len(set(files)), 'duplicate file found for dir_name'
 
     data = create_df()
     for df in files:

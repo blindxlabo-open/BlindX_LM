@@ -46,12 +46,12 @@ class LMDataCollator:
                     index = torch.randint(1,
                                           len(label) + 1,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, label = input_ids[ : index], label[ : index]
                 if cut == 2 or cut == 3:
                     index = torch.randint(len(label),
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                     input_ids, label = input_ids[index : ], label[index : ]
                 
             if prob_target:
@@ -60,12 +60,12 @@ class LMDataCollator:
                 if target == 1 or target == 3:
                     begin = torch.randint(end,
                                           (1, ),
-                                          generator = rng)[0]
+                                          generator = rng)
                 if target == 2 or target == 3:
                     end = torch.randint(begin + 1,
                                         end + 1,
                                         (1, ),
-                                        generator = rng)[0]
+                                        generator = rng)
                 input_ids = label[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + label[end : ]
                 label = label[begin : end]
             
@@ -86,12 +86,12 @@ class LMDataCollator:
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('--train_df', required=True, nargs='*', type=str)
+    parser.add_argument('--train_df', required=True, nargs='+', type=str)
     parser.add_argument('--test_df', nargs='*', type=str)
     parser.add_argument('modelname', type=str)
+    parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
-    parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('--init_model', type=str, default='sonoisa/t5-base-japanese-v1.1')
     parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_tsv turn will be randomized with the specified seed at each epoch. When -1, random seed will be used.')
     parser.add_argument('--device_id', type=int, default=None)
@@ -109,10 +109,10 @@ if __name__ == '__main__':
     train_df = args.train_df
     test_df = args.test_df
     modelname = args.modelname
+    epoch = args.epoch
     batch_size = args.batch_size
     str_lr = args.lr
     lr = float(str_lr)
-    epoch = args.epoch
     init_model = args.init_model
     random_seed = args.random_seed
     device_id = args.device_id
@@ -130,12 +130,10 @@ if __name__ == '__main__':
     assert train_df
     if not test_df:
         test_df = []
-    for tsv in train_df + test_df:
-        assert tsv[-4:] == '.pkl'
     assert '/' not in modelname and '\\' not in modelname
+    assert epoch > 0
     assert batch_size > 0
     assert lr > 0
-    assert epoch and epoch > 0
     assert random_seed is None or random_seed >= -1
     assert device_id is None or device_id >= -1
     assert working_dir
@@ -150,25 +148,27 @@ if __name__ == '__main__':
         torch.backends.cuda.matmul.allow_tf32 = True
     
     #get train/test file path
-    train_dfs = set()
+    train_dfs = []
     for df in train_df:
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for train: {df}'
-        train_dfs = train_dfs.union(new)
-    test_dfs = set()
+        train_dfs += new
+    test_dfs = []
     for df in test_df:
-        new = glob.glob(df)
+        new = glob_with_sorted_num(df)
         assert new, f'No file found for test: {df}'
-        test_dfs = test_dfs.union(glob.glob(df))
-    train_df, test_df = list(train_dfs), list(test_dfs)
-    if random_seed is not None:
-        test_df = list(sorted(test_df))
+        test_dfs += new
+    assert len(train_dfs) == len(set(train_dfs)), 'duplicate file found for train_df'
+    assert len(test_dfs) == len(set(test_dfs)), 'duplicate file found for test_df'
+    print(train_dfs)
+    print(test_dfs)
 
     #define random seed for each epoch
     if random_seed is not None:
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
-            random_seed = np.random.randint(1000000)
+            random_seed = torch.randint(1000000,
+                                        (1, )).item()
             print(f'randomly selected seed: {random_seed}')
 
     #read init_model or resume_model and define dir_name
@@ -236,10 +236,14 @@ if __name__ == '__main__':
     rng = torch.Generator()
     for ep in range(resume_epoch, epoch):
         if random_seed is not None:
-            train_df = list(sorted(train_df))
-            random.seed(random_seed + ep)
-            random.shuffle(train_df)
             rng.manual_seed(random_seed + ep)
+            train_df = np.asarray(train_dfs)[torch.randperm(len(train_dfs),
+                                                            generator = rng)].tolist()
+            if isinstance(train_df, str):
+                assert len(train_dfs) == 1
+                train_df = [train_df]
+        else:
+            train_df = train_dfs
 
         optim_set_lr(adamw,
                      lr * (lr_decay_ratio ** ep))
@@ -291,14 +295,14 @@ if __name__ == '__main__':
         torch.save(adamw.state_dict(),
                    f'{dir_name}{ep + 1}/optimizer.pt')
         
-        if not test_df:
+        if not test_dfs:
             continue
 
         if random_seed is not None:
             rng.manual_seed(random_seed)
         all_loss, all_steps = 0, 0
-        for i, df in enumerate(test_df):
-            print(f'\nEpoch {ep + 1}/{epoch} | Evaluate {i + 1}/{len(test_df)}: {df}')
+        for i, df in enumerate(test_dfs):
+            print(f'\nEpoch {ep + 1}/{epoch} | Evaluate {i + 1}/{len(test_dfs)}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
             if not prob_cut and not prob_target:
