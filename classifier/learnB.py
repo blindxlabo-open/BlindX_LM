@@ -120,7 +120,7 @@ class LMCLBDataCollator(LMDataCollator):
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--train_df', required=True, nargs='+', type=str)
-    parser.add_argument('--test_df', nargs='*', type=str)
+    parser.add_argument('--test_df', nargs='*', type=str, default=[])
     parser.add_argument('modelname', type=str)
     parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)

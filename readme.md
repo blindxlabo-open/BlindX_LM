@@ -17,7 +17,8 @@ AXテックケア（株）と東京理科大学松澤研究室が共同開発す
   - 概要ならびに使用方法はファイル内に記載
   - **access tokenを記入・保存したままアップしないよう注意**
 - kana2kanji: かな漢字変換モデル
-- classifier: ドメイン分類器
+- classifier: ドメイン分類器（モデル構築）
+- merge: 統合アルゴリズム
 
 
 ## 注意点
@@ -26,6 +27,3 @@ AXテックケア（株）と東京理科大学松澤研究室が共同開発す
 
 ## to do
 - readmeを更新
-- classifierを追加
-- mergeを追加
-- kana2kanji: pd.DataFrameではなくtupleで保存する方がいいか？

@@ -111,8 +111,8 @@ if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--train_df', required=True, nargs='+', type=str)
     parser.add_argument('--train_cls', required=True, nargs='+', type=int)
-    parser.add_argument('--test_df', nargs='*', type=str)
-    parser.add_argument('--test_cls', nargs='*', type=int)
+    parser.add_argument('--test_df', nargs='*', type=str, default=[])
+    parser.add_argument('--test_cls', nargs='*', type=int, default=[])
     parser.add_argument('modelname', type=str)
     parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
@@ -157,10 +157,7 @@ if __name__ == '__main__':
     lr_decay_ratio = float(str_lr_decay_ratio)
 
     assert len(train_df) == len(train_cls), f'lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
-    if test_df:
-        assert test_cls and len(test_df) == len(test_cls), f'lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
-    else:
-        test_cls = []
+    assert len(test_df) == len(test_cls), f'lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
     assert (0 <= np.array(train_cls + test_cls)).all()
     assert epoch > 0
     assert batch_size > 0
@@ -266,7 +263,7 @@ if __name__ == '__main__':
         adamw = AdamW(model.parameters(),
                       lr = lr,
                       weight_decay = weight_decay)
-        
+    
     #train (epoch) loop
     rng = torch.Generator()
     for ep in range(resume_epoch, epoch):

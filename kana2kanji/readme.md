@@ -38,10 +38,10 @@
 
 3. learn.pyを用いて、モデルを訓練する。引数として、以下を与える。
   - modelname: モデルの識別名
-  - epoch EPOCH: Epoch数。**自然数を入力する。**
+  - epoch: Epoch数。**自然数を入力する。**
   - batch_size: バッチサイズ。**自然数を入力する。**
   - lr: 学習率。**正の値を入力する。**
-  - --train_df TRAIN_DF1 TRAIN_DF2 ...: trainデータファイルのパス（**ただし、「_*.pkl」および「.pkl」を含めない**）。
+  - --train_df TRAIN_DF1 TRAIN_DF2 ...: trainデータファイルのパス（**ただし、「_*.pkl」および「.pkl」を含めない**）。大文字部分を、実際の値に置き換えて指定する。1つ以上あれば、任意の数だけ指定可能。
   - 以下は任意の引数である。大文字部分を、実際の値に置き換えて指定する。
     - --test_df TEST_DF1 TEST_DF2 ...: test（というよりval）データファイルのパス。与え方はtrain_dfと同様。
     - --init_model INIT_MODEL: 初期パラメータとするモデル名またはモデルパス。既定は「sonoisa/t5-base-japanese-v1.1」。「t5-small」と指定すると、ランダムに初期化したT5-smallになる。「t5-base」と指定すると、ランダムに初期化したt5-baseになる。
@@ -59,4 +59,4 @@
 
 
 ## to do
-- 
+- 乱数生成器を複数使用している問題の解決（？）

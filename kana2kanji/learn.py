@@ -87,7 +87,7 @@ class LMDataCollator:
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--train_df', required=True, nargs='+', type=str)
-    parser.add_argument('--test_df', nargs='*', type=str)
+    parser.add_argument('--test_df', nargs='*', type=str, default=[])
     parser.add_argument('modelname', type=str)
     parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
@@ -128,8 +128,6 @@ if __name__ == '__main__':
     lr_decay_ratio = float(str_lr_decay_ratio)
 
     assert train_df
-    if not test_df:
-        test_df = []
     assert '/' not in modelname and '\\' not in modelname
     assert epoch > 0
     assert batch_size > 0
@@ -237,11 +235,14 @@ if __name__ == '__main__':
     for ep in range(resume_epoch, epoch):
         if random_seed is not None:
             rng.manual_seed(random_seed + ep)
-            train_df = np.asarray(train_dfs)[torch.randperm(len(train_dfs),
-                                                            generator = rng)].tolist()
-            if isinstance(train_df, str):
-                assert len(train_dfs) == 1
-                train_df = [train_df]
+            #train_df = np.asarray(train_dfs)[torch.randperm(len(train_dfs),
+            #                                                generator = rng)].tolist()
+            #if isinstance(train_df, str):
+            #    assert len(train_dfs) == 1
+            #    train_df = [train_df]
+            train_df = train_dfs.copy()
+            random.seed(random_seed)
+            random.shuffle(train_df)
         else:
             train_df = train_dfs
 
