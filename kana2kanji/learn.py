@@ -93,7 +93,7 @@ if __name__ == '__main__':
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
     parser.add_argument('--init_model', type=str, default='sonoisa/t5-base-japanese-v1.1')
-    parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_tsv turn will be randomized with the specified seed at each epoch. When -1, random seed will be used.')
+    parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch. When -1, random seed will be used.')
     parser.add_argument('--device_id', type=int, default=None)
     parser.add_argument('--working_dir', type=str, default='working')
     parser.add_argument('--weight_decay', type=float, default=0.1)
@@ -189,7 +189,7 @@ if __name__ == '__main__':
                     raise ValueError
                 epoch_list.append(ep)
             except ValueError:
-                raise ValueError(f'Invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
+                raise ValueError(f'invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
         resume_epoch = max(epoch_list)
 
         config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}').architectures[0]
@@ -310,6 +310,8 @@ if __name__ == '__main__':
                 data = data.map(lambda x: ''.join(x))
             data = LMDataset(data['input'].values.tolist(),
                              data['target'].values.tolist())
+            length = len(data)
+            print(length)
             
             trainer = Trainer(
                 model = model,
@@ -331,7 +333,7 @@ if __name__ == '__main__':
             output = trainer.evaluate(eval_dataset = data)
             print(output)
 
-            steps = math.ceil(len(data) / batch_size)
+            steps = math.ceil(length / batch_size)
             loss = output['eval_loss']
             all_loss += loss * steps
             all_steps += steps

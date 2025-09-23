@@ -20,6 +20,7 @@ def add_data(path: str,
              random_seed: int = None,
              str_type: bool = False,
              history_dict: set = set(),
+             downsize: float = 1,
              verbose: bool = True):
     assert path
     assert val_r is not None and 0 <= val_r < 1
@@ -28,22 +29,25 @@ def add_data(path: str,
     assert max_size is None or max_size > 0
     assert random_seed is None or random_seed >= -1
     assert history_dict is not None
+    assert downsize and 0 < downsize <= 1
     
     with open(path, 'rb') as f:
         targets, inputs, cuts = pickle.load(f)
     num_data = len(targets)
+    
     if random_seed is None:
-        indexes = np.arange(num_data)
+        indexes = torch.arange(num_data)
     else:
         rng = torch.Generator()
         if random_seed != -1:
             rng.manual_seed(random_seed)
         indexes = torch.randperm(num_data,
                                  generator = rng)
-        
+    
+    train_val_split, val_test_split = int(num_data * (1 - val_r - test_r)), int(num_data * (1 - test_r))
     print('creating train split')
     train_inputs, train_targets = [], []
-    for i in tqdm(indexes[ : int(num_data * (1 - val_r - test_r))],
+    for i in tqdm(indexes[ : int(train_val_split * downsize)],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -72,7 +76,7 @@ def add_data(path: str,
                         
     print('creating val split')
     val_inputs, val_targets = [], []
-    for i in tqdm(indexes[int(num_data * (1 - val_r - test_r)) : int(num_data * (1 - test_r))],
+    for i in tqdm(indexes[train_val_split : train_val_split + int((val_test_split - train_val_split) * downsize)],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -101,7 +105,7 @@ def add_data(path: str,
     
     print('creating test split')
     test_inputs, test_targets = [], []
-    for i in tqdm(indexes[int(num_data * (1 - test_r)) : ],
+    for i in tqdm(indexes[val_test_split : val_test_split + int((num_data - val_test_split) * downsize)],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -147,6 +151,7 @@ if __name__ == '__main__':
     parser.add_argument('--test_concat', action='store_true')
     parser.add_argument('--max_size', type=int, default=None)
     parser.add_argument('--random_seed', type=int, default=None)
+    parser.add_argument('--downsize', type=float, default=1)
     parser.add_argument('--verbose', type=int, default=1)
     
     args = parser.parse_args()
@@ -160,6 +165,7 @@ if __name__ == '__main__':
     test_concat = args.test_concat
     max_size = args.max_size
     random_seed = args.random_seed
+    downsize = args.downsize
     verbose = args.verbose
     
     assert 0 <= val_r < 1
@@ -169,6 +175,7 @@ if __name__ == '__main__':
         assert savedir_name.endswith('_train') or savedir_name.endswith('_val') or savedir_name.endswith('_test')
     assert max_size is None or max_size > 0
     assert random_seed is None or random_seed >= -1
+    assert downsize and 0 < downsize <= 1
 
     pkl_list = glob_with_sorted_num(dir_name)
     print(pkl_list)
@@ -179,13 +186,14 @@ if __name__ == '__main__':
         if verbose:
             print(f'{i + 1}/{pkl_num}: {pkl}')
         train_new, val_new, test_new, history_dict = add_data(pkl,
-                                                             val_r,
-                                                             test_r, 
-                                                             max_size, 
-                                                             random_seed, 
-                                                             str_type,
-                                                             history_dict, 
-                                                             verbose)
+                                                              val_r,
+                                                              test_r, 
+                                                              max_size, 
+                                                              random_seed, 
+                                                              str_type,
+                                                              history_dict,
+                                                              downsize,
+                                                              verbose)
         train_data = pd.concat([train_data, train_new],
                                axis = 0,
                                ignore_index = True)

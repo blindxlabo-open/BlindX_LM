@@ -253,10 +253,14 @@ if __name__ == '__main__':
             model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
                                                                              num_labels = class_num))
         else:
+            raise NotImplementedError
             config = AutoConfig.from_pretrained(init_model).architectures[0]
-            if config == 'BertForPreTraining':
+            if config == 'BertForSequenceClassification':
                 tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-                model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}')
+                model = BertForSequenceClassification.from_pretrained(init_model)
+                assert model.num_labels == class_num
+            elif config == 'BertForPreTraining':
+                pass
             else:
                 raise ValueError(f'model architecture invalid: {config}')
     
