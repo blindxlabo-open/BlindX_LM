@@ -130,6 +130,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
+    parser.add_argument('--local_only', action='store_true')
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -155,6 +156,7 @@ if __name__ == '__main__':
     prob_target = args.prob_target
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
+    local_only = bool(args.local_only)
 
     assert len(train_df) == len(train_cls), f'lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
     assert len(test_df) == len(test_cls), f'lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
@@ -167,7 +169,7 @@ if __name__ == '__main__':
     else:
         assert class_num >= 2
         assert (np.array(train_cls + test_cls) < class_num).all()
-    assert random_seed is None or random_seed >= 0
+    assert random_seed is None or random_seed >= -1
     assert device_id is None or device_id >= -1
     assert working_dir
     assert weight_decay is not None and weight_decay >= 0
@@ -200,6 +202,8 @@ if __name__ == '__main__':
 
     #define random seed for each epoch
     if random_seed is not None:
+        os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
+        torch.use_deterministic_algorithms(True)
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
             random_seed = torch.randint(1000000,
@@ -227,10 +231,13 @@ if __name__ == '__main__':
                 raise ValueError(f'Invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
         resume_epoch = max(epoch_list)
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}').architectures[0]
+        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+                                            local_files_only = True).architectures[0]
         if config == 'BertForSequenceClassification':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-            model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}')
+            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                              local_files_only = local_only)
+            model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                                  local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
         
@@ -245,19 +252,26 @@ if __name__ == '__main__':
             torch.manual_seed(random_seed)
             
         if init_model == 'tohoku-nlp/bert-base-japanese-v3':
-            tokenizer = BertJapaneseTokenizer.from_pretrained(init_model)
+            tokenizer = BertJapaneseTokenizer.from_pretrained(init_model,
+                                                              local_files_only = local_only)
             model = BertForSequenceClassification.from_pretrained(init_model,
-                                                                  num_labels = class_num)
+                                                                  num_labels = class_num,
+                                                                  local_files_only = local_only)
         elif init_model == 'bert-base':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
+            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                              local_files_only = local_only)
             model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                                             num_labels = class_num))
+                                                                             num_labels = class_num,
+                                                                             local_files_only = local_only))
         else:
             raise NotImplementedError
-            config = AutoConfig.from_pretrained(init_model).architectures[0]
+            config = AutoConfig.from_pretrained(init_model,
+                                                local_files_only = local_only).architectures[0]
             if config == 'BertForSequenceClassification':
-                tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-                model = BertForSequenceClassification.from_pretrained(init_model)
+                tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                                  local_files_only = local_only)
+                model = BertForSequenceClassification.from_pretrained(init_model,
+                                                                      local_files_only = local_only)
                 assert model.num_labels == class_num
             elif config == 'BertForPreTraining':
                 pass
@@ -328,7 +342,7 @@ if __name__ == '__main__':
                 tf32 = tf32,
                 torch_compile = torch_compile,
                 report_to = 'none',
-                seed = random_seed + ep if random_seed is not None else 42
+                seed = random_seed + ep if random_seed is not None else 42,
             ),
             train_dataset = data,
             optimizers = optim_arg,

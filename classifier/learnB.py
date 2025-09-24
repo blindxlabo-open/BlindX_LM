@@ -140,6 +140,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
+    parser.add_argument('--local_only', action='store_true')
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -165,6 +166,7 @@ if __name__ == '__main__':
     prob_target = args.prob_target
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
+    local_only = bool(args.local_only)
 
     assert epoch > 0
     assert batch_size > 0
@@ -205,6 +207,8 @@ if __name__ == '__main__':
     
     #define random seed for each epoch
     if random_seed is not None:
+        os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
+        torch.use_deterministic_algorithms(True)
         torch.backends.cudnn.benchmark = False
         if random_seed == -1:
             random_seed = torch.randint(1000000,
@@ -233,10 +237,13 @@ if __name__ == '__main__':
                 raise ValueError(f'Invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
         resume_epoch = max(epoch_list)
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}').architectures[0]
+        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+                                            local_files_only = True).architectures[0]
         if config == 'BertForSequenceClassification':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-            model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}')
+            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                              local_files_only = local_only)
+            model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                                  local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
         
@@ -253,18 +260,25 @@ if __name__ == '__main__':
             torch.manual_seed(random_seed)
             
         if init_model == 'tohoku-nlp/bert-base-japanese-v3':
-            tokenizer = BertJapaneseTokenizer.from_pretrained(init_model)
+            tokenizer = BertJapaneseTokenizer.from_pretrained(init_model,
+                                                              local_files_only = local_only)
             model = BertForSequenceClassification.from_pretrained(init_model,
-                                                                  num_labels = len(generate_model_ids))
+                                                                  num_labels = len(generate_model_ids),
+                                                                  local_files_only = local_only)
         elif init_model == 'bert-base':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
+            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                              local_files_only = local_only)
             model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                                             num_labels = len(generate_model_ids)))
+                                                                             num_labels = len(generate_model_ids),
+                                                                             local_files_only = local_only))
         else:
-            config = AutoConfig.from_pretrained(init_model).architectures[0]
+            config = AutoConfig.from_pretrained(init_model,
+                                                local_files_only = local_only).architectures[0]
             if config == 'BertForPreTraining':
-                tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-                model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}')
+                tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                                  local_files_only = local_only)
+                model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                                      local_files_only = local_only)
             else:
                 raise ValueError(f'model architecture invalid: {config}')
     
@@ -280,7 +294,8 @@ if __name__ == '__main__':
     #generate models and tokenizer
     #generate_tokenizer_dict = dict()
     #generate_tokenizers, generate_models = [], []
-    generate_tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+    generate_tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                     local_files_only = local_only)
     if max_length != -1:
         assert max_length <= generate_tokenizer.model_max_length
     else:
@@ -290,10 +305,12 @@ if __name__ == '__main__':
     generate_models = []
     for i, generate_model_id in enumerate(generate_model_ids):
         if generate_model_id not in generate_model_dict:
-            #config = AutoConfig.from_pretrained(model_id).architectures[0]
+            #config = AutoConfig.from_pretrained(model_id,
+            #                                    local_files_only = local_only).architectures[0]
             #if config == 'T5ForConditionalGeneration':
             #    if config not in tokenizer_dict:
-            #        tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+            #        tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+            #                                                local_files_only = local_only)
             #        tokenizer_dict[config] = tokenizer
             #        if max_length != -1:
             #            assert max_length <= tokenizer.model_max_length
@@ -301,7 +318,8 @@ if __name__ == '__main__':
             #            max_length_list.append(tokenizer.model_max_length)
             #    tokenizers.append(tokenizer_dict[config])
 
-                generate_model_dict[generate_model_id] = T5ForConditionalGeneration.from_pretrained(generate_model_id)
+                generate_model_dict[generate_model_id] = T5ForConditionalGeneration.from_pretrained(generate_model_id,
+                                                                                                    local_files_only = local_only)
             
             #elif config in ('GPT2LMHeadModel', 'GPT2Model'):
             #    raise ValueError('GPT2 not implemented')

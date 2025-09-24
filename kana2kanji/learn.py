@@ -104,6 +104,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
+    parser.add_argument('--local_only', action='store_true')
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -126,6 +127,7 @@ if __name__ == '__main__':
     prob_target = args.prob_target
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
+    local_only = bool(args.local_only)
 
     assert train_df
     assert '/' not in modelname and '\\' not in modelname
@@ -192,10 +194,13 @@ if __name__ == '__main__':
                 raise ValueError(f'invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
         resume_epoch = max(epoch_list)
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}').architectures[0]
+        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+                                            local_files_only = True).architectures[0]
         if config == 'T5ForConditionalGeneration':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-            model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}')
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                    local_files_only = local_only)
+            model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                               local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
         
@@ -210,19 +215,28 @@ if __name__ == '__main__':
             torch.manual_seed(random_seed)
             
         if init_model == 'sonoisa/t5-base-japanese-v1.1':
-            tokenizer = T5Tokenizer.from_pretrained(init_model)
-            model = T5ForConditionalGeneration.from_pretrained(init_model)
+            tokenizer = T5Tokenizer.from_pretrained(init_model,
+                                                    local_files_only = local_only)
+            model = T5ForConditionalGeneration.from_pretrained(init_model,
+                                                               local_files_only = local_only)
         elif init_model == 't5-base':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-            model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1'))
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                    local_files_only = local_only)
+            model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                                        local_files_only = local_only))
         elif init_model == 't5-small':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-            model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small'))
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                    local_files_only = local_only)
+            model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small',
+                                                                        local_files_only = local_only))
         else:
-            config = AutoConfig.from_pretrained(init_model).architectures[0]
+            config = AutoConfig.from_pretrained(init_model,
+                                                local_files_only = local_only).architectures[0]
             if config == 'T5ForConditionalGeneration':
-                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-                model = T5ForConditionalGeneration.from_pretrained(init_model)
+                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                        local_files_only = local_only)
+                model = T5ForConditionalGeneration.from_pretrained(init_model,
+                                                                   local_files_only = local_only)
             else:
                 raise ValueError(f'model architecture invalid: {config}')
     
@@ -280,7 +294,7 @@ if __name__ == '__main__':
                     tf32 = tf32,
                     torch_compile = torch_compile,
                     report_to = 'none',
-                    seed = random_seed + ep if random_seed is not None else 42
+                    seed = random_seed + ep if random_seed is not None else 42,
                 ),
                 train_dataset = data,
                 optimizers = optim_arg,
