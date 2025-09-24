@@ -479,7 +479,8 @@ if __name__ == '__main__':
     
         data = LMCLBDataset(inputs, targets)
         del inputs, targets
-        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{len(data)}')
+        length = len(data)
+        print(f'\rEpoch {ep + 1}/{epoch} | Evaluate{" " * (10 + max_count)}\n{length}')
 
         dataloader = DataLoader(data,
                                 shuffle = True,
@@ -533,11 +534,11 @@ if __name__ == '__main__':
             loss_ep += loss_batch.item()
             
         print_dict = {
-            'loss': loss_ep / len(data),
-            'reward': score_ep / len(data)
+            'loss': loss_ep / length,
+            'reward': score_ep / length
         }
         print(f'\n{print_dict}')
         del data, dataloader
 
         with open(f'{working_dir}/loss.txt', 'a') as f:
-            f.write(f'Epoch {ep + 1}: {loss_ep / len(data)} {score_ep / len(data)}\n')
+            f.write(f'Epoch {ep + 1}: {loss_ep / length} {score_ep / length}\n')

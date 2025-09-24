@@ -63,6 +63,4 @@
 
 ## to do
 - 乱数生成器を複数使用している問題の解決（？）
-- Evaluate時のgrand eval loss算出方法再検討
-  - learn.pyのロス集計修正と、これまでの損失再計算
 - print_statsに、#tokenを追加

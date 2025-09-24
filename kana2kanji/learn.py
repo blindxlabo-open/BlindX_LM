@@ -347,10 +347,10 @@ if __name__ == '__main__':
             output = trainer.evaluate(eval_dataset = data)
             print(output)
 
-            steps = math.ceil(length / batch_size)
+            #steps = math.ceil(length / batch_size)
             loss = output['eval_loss']
-            all_loss += loss * steps
-            all_steps += steps
+            all_loss += loss * length #steps
+            all_steps += length #steps
             with open(f'{working_dir}/loss.txt', 'a') as f:
                 f.write(f'Epoch {ep + 1} {df}: {loss}\n')
 
