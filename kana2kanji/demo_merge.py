@@ -383,40 +383,46 @@ if __name__ == '__main__':
             continue
 
         start = perf_counter()
-        if context:
-            text = cont + text
-            context_ids = tokenizer(tokenizer.pad_token + cont,
-                                    return_tensors = 'pt').input_ids[ : , : -1]
-            cont = tokenizer.decode(context_ids[0],
-                                    skip_special_tokens = True)
-        classifier_probs = None
-        if classifier and (threshold is not None or merge_type in ("b", "d", "d'", "e", "g")):
-            result = classify(text,
-                              classifier,
-                              classifier_tokenizer,
-                              classifier_B,
-                              return_time,
-                              device)
-            classifier_probs = result['scores']
-            if debug:
-                print('[' + ' '.join(f'{score :.4f}' for score in classifier_probs) + ']')
-            if return_time:
-                print(f'#classifier (generation, all process) time: {result["model_time"] :.3f}, {result["process_time"] :.3f}')
+        try:
+            if context:
+                text = cont + text
+                context_ids = tokenizer(tokenizer.pad_token + cont,
+                                        return_tensors = 'pt').input_ids[ : , : -1]
+                cont = tokenizer.decode(context_ids[0],
+                                        skip_special_tokens = True)
+            classifier_probs = None
+        
+            if classifier and (threshold is not None or merge_type in ("b", "d", "d'", "e", "g")):
+                result = classify(text,
+                                  classifier,
+                                  classifier_tokenizer,
+                                  classifier_B,
+                                  return_time,
+                                  device)
+                classifier_probs = result['scores']
+                if debug:
+                    print('[' + ' '.join(f'{score :.4f}' for score in classifier_probs) + ']')
+                if return_time:
+                    print(f'#classifier (generation, all process) time: {result["model_time"] :.3f}, {result["process_time"] :.3f}')
 
-        result = merge_generate(text,
-                                models,
-                                tokenizer,
-                                merge_type,
-                                classifier_probs,
-                                threshold,
-                                one_model,
-                                max_length,
-                                return_time,
-                                return_time or verbose,
-                                num_beams,
-                                context_ids,
-                                device,
-                                debug = debug)        
+            result = merge_generate(text,
+                                    models,
+                                    tokenizer,
+                                    merge_type,
+                                    classifier_probs,
+                                    threshold,
+                                    one_model,
+                                    max_length,
+                                    return_time,
+                                    return_time or verbose,
+                                    num_beams,
+                                    context_ids,
+                                    device,
+                                    debug = debug)
+        except TypeError:
+            print('[Error] invalid char found. Input again.',
+                  file = sys.stderr)
+            continue
 
         out_text = ''
 

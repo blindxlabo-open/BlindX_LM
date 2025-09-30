@@ -209,10 +209,16 @@ if __name__ == '__main__':
 
             if context:
                 text = cont + text
-                context_ids = tokenizer(tokenizer.pad_token + cont,
-                                        return_tensors = 'pt').input_ids[ : , : -1]
-                cont = tokenizer.decode(context_ids[0],
-                                        skip_special_tokens = True)
+                try:
+                    context_ids = tokenizer(tokenizer.pad_token + cont,
+                                            return_tensors = 'pt').input_ids[ : , : -1]
+                    cont = tokenizer.decode(context_ids[0],
+                                            skip_special_tokens = True)
+                except TypeError:
+                    print('[Error] invalid char found. Input again.',
+                          file = sys.stderr)
+                    text = None
+                    continue
 
         start = perf_counter()
         decoder_input_ids = None
@@ -224,16 +230,22 @@ if __name__ == '__main__':
         elif context_ids is None:
             decoder_input_ids = torch.cat((torch.LongTensor([tokenizer.pad_token_id]), fixed_ids),
                                           dim = 0).unsqueeze(0)
-        result = generate(text,
-                          model,
-                          tokenizer,
-                          max_length,
-                          return_time,
-                          return_prob,
-                          topk,
-                          num_beams,
-                          decoder_input_ids,
-                          device)#, flash_attention=False))
+        try:
+            result = generate(text,
+                              model,
+                              tokenizer,
+                              max_length,
+                              return_time,
+                              return_prob,
+                              topk,
+                              num_beams,
+                              decoder_input_ids,
+                              device)#, flash_attention=False))
+        except TypeError:
+            print('[Error] invalid char found. Input again.',
+                  file = sys.stderr)
+            text = None
+            continue
         
         out_text = ''
         texts = result['texts']
