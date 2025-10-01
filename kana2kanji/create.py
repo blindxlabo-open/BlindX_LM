@@ -47,7 +47,7 @@ def add_data(path: str,
     train_val_split, val_test_split = int(num_data * (1 - val_r - test_r)), int(num_data * (1 - test_r))
     print('creating train split')
     train_inputs, train_targets = [], []
-    for i in tqdm(indexes[ : int(train_val_split * downsize)],
+    for i in tqdm(indexes[ : train_val_split],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -76,7 +76,7 @@ def add_data(path: str,
                         
     print('creating val split')
     val_inputs, val_targets = [], []
-    for i in tqdm(indexes[train_val_split : train_val_split + int((val_test_split - train_val_split) * downsize)],
+    for i in tqdm(indexes[train_val_split : val_test_split],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -105,7 +105,7 @@ def add_data(path: str,
     
     print('creating test split')
     test_inputs, test_targets = [], []
-    for i in tqdm(indexes[val_test_split : val_test_split + int((num_data - val_test_split) * downsize)],
+    for i in tqdm(indexes[val_test_split : ],
                   disable = not verbose):
         input, target, cut = inputs[i], targets[i], cuts[i]
         temp_input, temp_target = [], []
@@ -132,6 +132,11 @@ def add_data(path: str,
             test_targets.append(''.join(temp_target) if str_type else temp_target)
             history_dict.add((''.join(temp_target), ''.join(temp_input)))
 
+    if downsize != 1:
+        train_num, val_num, test_num = int(len(train_targets) * downsize), int(len(val_targets) * downsize), int(len(test_targets) * downsize)
+        train_inputs, train_targets = train_inputs[ : train_num], train_targets[ : train_num]
+        val_inputs, val_targets = val_inputs[ : val_num], val_targets[ : val_num]
+        test_inputs, test_targets = test_inputs[ : test_num], test_targets[ : test_num]
     if verbose:
         print(len(train_targets), len(val_targets), len(test_targets))
     del inputs, targets, cuts
