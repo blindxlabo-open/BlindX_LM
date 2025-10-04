@@ -2,6 +2,7 @@ import sys
 sys.path.append('..')
 from __init_var__ import *
 from __learn__ import *
+import shutil
     
 
 class LMDataCollator:
@@ -105,7 +106,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
     parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--logging_fraction', type=int, default=100)
+    parser.add_argument('--logging_steps', type=float, default=0.01)
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -129,7 +130,7 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
     local_only = bool(args.local_only)
-    logging_fraction = args.logging_fraction
+    logging_steps = args.logging_steps
 
     assert train_df
     assert '/' not in modelname and '\\' not in modelname
@@ -144,7 +145,7 @@ if __name__ == '__main__':
     assert prob_cut is not None and 0 <= prob_cut <= 1
     assert prob_target is not None and 0 <= prob_target <= 1
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    assert logging_fraction > 0
+    assert 0 < logging_steps < 1 or (logging_steps >= 1 and isinstance(logging_steps, int))
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
     if tf32:
@@ -161,8 +162,9 @@ if __name__ == '__main__':
         new = glob_with_sorted_num(df)
         assert new, f'No file found for test: {df}'
         test_dfs += new
-    assert len(train_dfs) == len(set(train_dfs)), 'duplicate file found for train_df'
-    assert len(test_dfs) == len(set(test_dfs)), 'duplicate file found for test_df'
+    length_train, length_test = len(train_dfs), len(test_dfs)
+    assert length_train == len(set(train_dfs)), 'duplicate file found for train_df'
+    assert length_test == len(set(test_dfs)), 'duplicate file found for test_df'
     print(train_dfs)
     print(test_dfs)
 
@@ -182,27 +184,19 @@ if __name__ == '__main__':
     else:
         tag = ''
     dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
+    rng = None
 
-    exist_list = glob.glob(f'{dir_name}*')
+    exist_list = glob.glob(f'{dir_name}*_s*')
     if exist_list:
-        epoch_list = []
-        for path in exist_list:
-            ep = path[len(dir_name) : ]
-            try:
-                ep = int(ep)
-                if ep <= 0:
-                    raise ValueError
-                epoch_list.append(ep)
-            except ValueError:
-                raise ValueError(f'invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
-        resume_epoch = max(epoch_list)
+        assert len(exist_list) == 1, f'resuming failed. multiple file_split found. path: {dir_name}*_s*'
+        resume_epoch, resume_split = (int(x) for x in exist_list[0][len(dir_name) : ].split('_s'))
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}_s{resume_split}',
                                             local_files_only = True).architectures[0]
         if config == 'T5ForConditionalGeneration':
             tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
                                                     local_files_only = local_only)
-            model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}',
+            model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}_s{resume_split}',
                                                                local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
@@ -210,65 +204,88 @@ if __name__ == '__main__':
         adamw = AdamW(model.parameters(),
                       lr = lr * (lr_decay_ratio ** resume_epoch),
                       weight_decay = weight_decay)
-        adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}/optimizer.pt',
+        adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}_s{resume_split}/optimizer.pt',
                                          map_location = 'cpu'))
+        rng = torch.Generator()
+        rng.set_state(torch.load(f'{dir_name}{resume_epoch}_s{resume_split}/rng.pt',
+                                 map_location = 'cpu'))
     else:
-        resume_epoch = 0
-        if random_seed is not None:
-            torch.manual_seed(random_seed)
-            
-        if init_model == 'sonoisa/t5-base-japanese-v1.1':
-            tokenizer = T5Tokenizer.from_pretrained(init_model,
-                                                    local_files_only = local_only)
-            model = T5ForConditionalGeneration.from_pretrained(init_model,
-                                                               local_files_only = local_only)
-        elif init_model == 't5-base':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
-                                                    local_files_only = local_only)
-            model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1',
-                                                                        local_files_only = local_only))
-        elif init_model == 't5-small':
-            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
-                                                    local_files_only = local_only)
-            model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small',
-                                                                        local_files_only = local_only))
-        else:
-            config = AutoConfig.from_pretrained(init_model,
-                                                local_files_only = local_only).architectures[0]
+        resume_split = 0
+        exist_list = glob.glob(f'{dir_name}*')
+        if exist_list:
+            epoch_list = [int(path[len(dir_name) : ]) for path in exist_list]
+            resume_epoch = max(epoch_list)
+
+            config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                local_files_only = True).architectures[0]
             if config == 'T5ForConditionalGeneration':
                 tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
                                                         local_files_only = local_only)
-                model = T5ForConditionalGeneration.from_pretrained(init_model,
-                                                                   local_files_only = local_only)
+                model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                                   local_files_only = True)
             else:
                 raise ValueError(f'model architecture invalid: {config}')
+        
+            adamw = AdamW(model.parameters(),
+                          lr = lr * (lr_decay_ratio ** resume_epoch),
+                          weight_decay = weight_decay)
+            adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}/optimizer.pt',
+                                             map_location = 'cpu'))
+        else:
+            resume_epoch = 0
+            if random_seed is not None:
+                torch.manual_seed(random_seed)
+            
+            if init_model == 'sonoisa/t5-base-japanese-v1.1':
+                tokenizer = T5Tokenizer.from_pretrained(init_model,
+                                                        local_files_only = local_only)
+                model = T5ForConditionalGeneration.from_pretrained(init_model,
+                                                                   local_files_only = local_only)
+            elif init_model == 't5-base':
+                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                        local_files_only = local_only)
+                model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                                            local_files_only = local_only))
+            elif init_model == 't5-small':
+                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                        local_files_only = local_only)
+                model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small',
+                                                                            local_files_only = local_only))
+            else:
+                config = AutoConfig.from_pretrained(init_model,
+                                                    local_files_only = local_only).architectures[0]
+                if config == 'T5ForConditionalGeneration':
+                    tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                            local_files_only = local_only)
+                    model = T5ForConditionalGeneration.from_pretrained(init_model,
+                                                                       local_files_only = local_only)
+                else:
+                    raise ValueError(f'model architecture invalid: {config}')
     
-        adamw = AdamW(model.parameters(),
-                      lr = lr,
-                      weight_decay = weight_decay)
+            adamw = AdamW(model.parameters(),
+                          lr = lr,
+                          weight_decay = weight_decay)
 
     #train (epoch) loop
-    rng = torch.Generator()
     for ep in range(resume_epoch, epoch):
         if random_seed is not None:
-            rng.manual_seed(random_seed + ep)
-            #train_df = np.asarray(train_dfs)[torch.randperm(len(train_dfs),
-            #                                                generator = rng)].tolist()
-            #if isinstance(train_df, str):
-            #    assert len(train_dfs) == 1
-            #    train_df = [train_df]
             train_df = train_dfs.copy()
             random.seed(random_seed + ep)
             random.shuffle(train_df)
         else:
             train_df = train_dfs
 
+        if not rng:
+            rng = torch.Generator()
+            if random_seed is not None:
+                rng.manual_seed(random_seed + ep)
+                
         optim_set_lr(adamw,
                      lr * (lr_decay_ratio ** ep))
         optim_arg = (adamw, get_constant_schedule(adamw))
 
-        for i, df in enumerate(train_df):
-            print(f'\nEpoch {ep + 1}/{epoch} | Train {i + 1}/{len(train_df)}: {df}')
+        for i, df in enumerate(train_df[resume_split : ], resume_split):
+            print(f'\nEpoch {ep + 1}/{epoch} | Train {i + 1}/{length_train}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
             if prob_cut or prob_target:
@@ -287,7 +304,7 @@ if __name__ == '__main__':
                     eval_strategy = 'no',
                     per_device_train_batch_size = batch_size,
                     learning_rate = lr * (lr_decay_ratio ** ep),
-                    logging_steps = len(data) // batch_size // logging_fraction,
+                    logging_steps = logging_steps,
                     lr_scheduler_type = 'constant',
                     weight_decay = weight_decay,
                     num_train_epochs = 1,
@@ -309,18 +326,29 @@ if __name__ == '__main__':
             print(trainer.train())
             del data, trainer
 
-        model.save_pretrained(f'{dir_name}{ep + 1}')
-        torch.save(adamw.state_dict(),
-                   f'{dir_name}{ep + 1}/optimizer.pt')
+            if i == length_train - 1:
+                model.save_pretrained(f'{dir_name}{ep + 1}')
+                torch.save(adamw.state_dict(),
+                           f'{dir_name}{ep + 1}/optimizer.pt')
+            else:
+                model.save_pretrained(f'{dir_name}{ep}_s{i + 1}')
+                torch.save(adamw.state_dict(),
+                           f'{dir_name}{ep}_s{i + 1}/optimizer.pt')
+                torch.save(rng.get_state(),
+                           f'{dir_name}{ep}_s{i + 1}/rng.pt')
+            if i:
+                shutil.rmtree(f'{dir_name}{ep}_s{i}')
         
+        resume_split, rng = 0, None
         if not test_dfs:
             continue
 
+        rng = torch.Generator()
         if random_seed is not None:
             rng.manual_seed(random_seed)
         all_loss, all_steps = 0, 0
         for i, df in enumerate(test_dfs):
-            print(f'\nEpoch {ep + 1}/{epoch} | Evaluate {i + 1}/{len(test_dfs)}: {df}')
+            print(f'\nEpoch {ep + 1}/{epoch} | Evaluate {i + 1}/{length_test}: {df}')
             with open(df, 'rb') as f:
                 data = pickle.load(f)
             if not prob_cut and not prob_target:
@@ -350,10 +378,9 @@ if __name__ == '__main__':
             output = trainer.evaluate(eval_dataset = data)
             print(output)
 
-            #steps = math.ceil(length / batch_size)
             loss = output['eval_loss']
-            all_loss += loss * length #steps
-            all_steps += length #steps
+            all_loss += loss * length
+            all_steps += length
             with open(f'{working_dir}/loss.txt', 'a') as f:
                 f.write(f'Epoch {ep + 1} {df}: {loss}\n')
 
@@ -362,3 +389,5 @@ if __name__ == '__main__':
         print(f'grand eval_loss: {all_loss / all_steps}')
         with open(f'{working_dir}/loss.txt', 'a') as f:
             f.write(f'Epoch {ep + 1} (grand): {all_loss / all_steps}\n')
+
+        rng = None

@@ -131,7 +131,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
     parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--logging_fraction', type=int, default=100)
+    parser.add_argument('--logging_steps', type=float, default=0.01)
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -158,7 +158,7 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
     local_only = bool(args.local_only)
-    logging_fraction = args.logging_fraction
+    logging_steps = args.logging_steps
 
     assert len(train_df) == len(train_cls), f'lengths must be same: train_df = {train_df}, train_cls = {train_cls}'
     assert len(test_df) == len(test_cls), f'lengths must be same: test_df = {test_df}, test_cls = {test_cls}'
@@ -179,7 +179,7 @@ if __name__ == '__main__':
     assert prob_cut is not None and 0 <= prob_cut <= 1
     assert prob_target is not None and 0 <= prob_target <= 1
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    assert logging_fraction > 0
+    assert 0 < logging_steps < 1 or (logging_steps >= 1 and isinstance(logging_steps, int))
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
     if tf32:
@@ -335,7 +335,7 @@ if __name__ == '__main__':
                 eval_strategy = 'no',
                 per_device_train_batch_size = batch_size,
                 learning_rate = lr * (lr_decay_ratio ** ep),
-                logging_steps = len(data) // batch_size // logging_fraction,
+                logging_steps = logging_steps,
                 lr_scheduler_type = 'constant',
                 weight_decay = weight_decay,
                 num_train_epochs = 1,

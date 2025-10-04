@@ -141,7 +141,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
     parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--logging_fraction', type=int, default=100)
+    parser.add_argument('--logging_steps', type=float, default=0.01)
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -168,7 +168,7 @@ if __name__ == '__main__':
     str_lr_decay_ratio = args.lr_decay_ratio
     lr_decay_ratio = float(str_lr_decay_ratio)
     local_only = bool(args.local_only)
-    logging_fraction = args.logging_fraction
+    logging_steps = args.logging_steps
 
     assert epoch > 0
     assert batch_size > 0
@@ -183,7 +183,7 @@ if __name__ == '__main__':
     assert prob_cut is not None and 0 <= prob_cut <= 1
     assert prob_target is not None and 0 <= prob_target <= 1
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    assert logging_fraction > 0
+    assert 0 < logging_steps < 1 or (logging_steps >= 1 and isinstance(logging_steps, int))
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
@@ -432,12 +432,12 @@ if __name__ == '__main__':
             adamw.step()
 
             step_ep += step_batch
-            if step_ep >= int(data_size * print_next / logging_fraction):
+            if (logging_steps < 1 and step_ep >= data_size * logging_steps * print_next) or (isinstance(logging_steps, int) and step_ep >= logging_steps * print_next):
                 print_dict = {
                     'loss': f'{loss_ep / step_ep :.4f}',
                     'reward': f'{score_ep / step_ep :.4f}',
                     'learning_rate': lr_ep,
-                    'epoch': f'{ep + print_next / logging_fraction}' 
+                    'epoch': f'{ep + step_ep / data_size}' 
                 }
                 print(f'\r{print_dict}')
                 print_next += 1
