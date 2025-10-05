@@ -36,7 +36,7 @@ class LMDataCollator:
                 flg_target = torch.multinomial(self.p_target,
                                                len(examples),
                                                replacement = True,
-                                               generator = rng)
+                                               generator = rng)            
             
         inputs, labels = [], []
         for i, x in enumerate(examples):
@@ -186,7 +186,8 @@ if __name__ == '__main__':
     dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
     rng = None
 
-    exist_list = glob.glob(f'{dir_name}*_s*')
+    exist_list = glob.glob(f'{dir_name}*_s*/model.safetensors')
+    exist_list = [x[ : -18] for x in exist_list]
     if exist_list:
         assert len(exist_list) == 1, f'resuming failed. multiple file_split found. path: {dir_name}*_s*'
         resume_epoch, resume_split = (int(x) for x in exist_list[0][len(dir_name) : ].split('_s'))
@@ -211,7 +212,8 @@ if __name__ == '__main__':
                                  map_location = 'cpu'))
     else:
         resume_split = 0
-        exist_list = glob.glob(f'{dir_name}*')
+        exist_list = glob.glob(f'{dir_name}*/model.safetensors')
+        exist_list = [x[ : -18] for x in exist_list]
         if exist_list:
             epoch_list = [int(path[len(dir_name) : ]) for path in exist_list]
             resume_epoch = max(epoch_list)
@@ -276,8 +278,8 @@ if __name__ == '__main__':
             train_df = train_dfs
 
         if not rng:
-            rng = torch.Generator()
             if random_seed is not None:
+                rng = torch.Generator()
                 rng.manual_seed(random_seed + ep)
                 
         optim_set_lr(adamw,
@@ -343,8 +345,8 @@ if __name__ == '__main__':
         if not test_dfs:
             continue
 
-        rng = torch.Generator()
         if random_seed is not None:
+            rng = torch.Generator()
             rng.manual_seed(random_seed)
         all_loss, all_steps = 0, 0
         for i, df in enumerate(test_dfs):
