@@ -141,7 +141,7 @@ if __name__ == '__main__':
     parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--lr_decay_ratio', type=str, default="1")
     parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--logging_steps', type=float, default=0.01)
+    parser.add_argument('--logging_steps', type=float, default=0.01, help='If >= 1, log every x steps. If 0 < x < 1, log every x progress.')
 
     args = parser.parse_args()
     train_df = args.train_df
@@ -183,7 +183,7 @@ if __name__ == '__main__':
     assert prob_cut is not None and 0 <= prob_cut <= 1
     assert prob_target is not None and 0 <= prob_target <= 1
     assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    assert 0 < logging_steps < 1 or (logging_steps >= 1 and isinstance(logging_steps, int))
+    assert 0 < logging_steps < 1 or (logging_steps >= 1 and logging_steps.is_integer())
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'

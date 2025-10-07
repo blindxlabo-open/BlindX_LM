@@ -30,6 +30,7 @@ if __name__ == "__main__":
     parser.add_argument('--verbose', type=int, default=1)
     parser.add_argument('--input', '-i', type=str, nargs=2, required=True, help='input excel file dir_path and sheet name')
     parser.add_argument('--output', '-o', type=str, default='output.txt')
+    parser.add_argument('--encoding', type=str, default='utf-8')
 
     args = parser.parse_args()
     model_ids = args.models
@@ -49,6 +50,7 @@ if __name__ == "__main__":
     verbose = args.verbose
     input_file = args.input
     output_file = args.output
+    encoding = args.encoding
     if merge_type in ("b", "d", "d'", "e", "g"):
         assert classifier_id
     if classifier_id:
@@ -151,7 +153,7 @@ if __name__ == "__main__":
     scores = {key: [] for key in keys}
     bleu = evaluate.load('bleu')
     first_line = True
-    with open(output_file, 'w') as f:
+    with open(output_file, 'w', encoding = encoding) as f:
         for kana, kanji in tqdm(list(zip(kanas, kanjis)),
                                 disable = not verbose):
             start = perf_counter()
