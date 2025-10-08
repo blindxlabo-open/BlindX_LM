@@ -62,9 +62,9 @@ class LMCLADataCollator:
                                                replacement = True,
                                                generator = rng)
             
-        inputs, labels = [], []
+        inputs, labels = [], [x['label'] for x in examples]
         for i, x in enumerate(examples):
-            input_ids, target, label = x['input_ids'], x['target'] if 'target' in x else None, x['label']
+            input_ids, target = x['input_ids'], x.get('target', '')
             if prob_cut:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
@@ -72,12 +72,12 @@ class LMCLADataCollator:
                                           len(input_ids) + 1,
                                           (1, ),
                                           generator = rng)
-                    input_ids, target = input_ids[ : index], target[ : index] if target else None
+                    input_ids, target = input_ids[ : index], target[ : index]
                 if cut == 2 or cut == 3:
                     index = torch.randint(len(input_ids),
                                           (1, ),
                                           generator = rng)
-                    input_ids, target = input_ids[index : ], target[index : ] if target else None
+                    input_ids, target = input_ids[index : ], target[index : ]
                 
             if prob_target:
                 raise NotImplementedError
@@ -97,12 +97,10 @@ class LMCLADataCollator:
             if isinstance(input_ids, list):
                 input_ids = ''.join(input_ids)
             inputs.append(input_ids)
-            labels.append(label)
 
-        tokenizer = self.tokenizer
-        ret = tokenizer(inputs,
-                        padding = True,
-                        return_tensors = 'pt')
+        ret = self.tokenizer(inputs,
+                             padding = True,
+                             return_tensors = 'pt')
         ret['labels'] = torch.LongTensor(labels)
         return ret
     
@@ -222,16 +220,7 @@ if __name__ == '__main__':
 
     exist_list = glob.glob(f'{dir_name}*')
     if exist_list:
-        epoch_list = []
-        for path in exist_list:
-            ep = path[len(dir_name) : ]
-            try:
-                ep = int(ep)
-                if ep <= 0:
-                    raise ValueError
-                epoch_list.append(ep)
-            except ValueError:
-                raise ValueError(f'Invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
+        epoch_list = [int(path[len(dir_name) : ]) for path in exist_list]
         resume_epoch = max(epoch_list)
 
         config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
@@ -361,7 +350,7 @@ if __name__ == '__main__':
         torch.save(adamw.state_dict(),
                    f'{dir_name}{ep + 1}/optimizer.pt')
         
-        if not test_df:
+        if not test_dfs:
             continue
 
 

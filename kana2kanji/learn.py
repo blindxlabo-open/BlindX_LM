@@ -2,7 +2,6 @@ import sys
 sys.path.append('..')
 from __init_var__ import *
 from __learn__ import *
-import shutil
     
 
 class LMDataCollator:
@@ -36,7 +35,7 @@ class LMDataCollator:
                 flg_target = torch.multinomial(self.p_target,
                                                len(examples),
                                                replacement = True,
-                                               generator = rng)            
+                                               generator = rng)
             
         inputs, labels = [], []
         for i, x in enumerate(examples):
@@ -184,20 +183,18 @@ if __name__ == '__main__':
     else:
         tag = ''
     dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
-    rng = None
 
-    exist_list = glob.glob(f'{dir_name}*_s*/model.safetensors')
-    exist_list = [x[ : -18] for x in exist_list]
+    exist_list = glob.glob(f'{dir_name}*_s*')
     if exist_list:
         assert len(exist_list) == 1, f'resuming failed. multiple file_split found. path: {dir_name}*_s*'
         resume_epoch, resume_split = (int(x) for x in exist_list[0][len(dir_name) : ].split('_s'))
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}_s{resume_split}',
+        config = AutoConfig.from_pretrained(exist_list[0],
                                             local_files_only = True).architectures[0]
         if config == 'T5ForConditionalGeneration':
             tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
                                                     local_files_only = local_only)
-            model = T5ForConditionalGeneration.from_pretrained(f'{dir_name}{resume_epoch}_s{resume_split}',
+            model = T5ForConditionalGeneration.from_pretrained(exist_list[0],
                                                                local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
@@ -205,15 +202,16 @@ if __name__ == '__main__':
         adamw = AdamW(model.parameters(),
                       lr = lr * (lr_decay_ratio ** resume_epoch),
                       weight_decay = weight_decay)
-        adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}_s{resume_split}/optimizer.pt',
+        adamw.load_state_dict(torch.load(f'{exist_list[0]}/optimizer.pt',
                                          map_location = 'cpu'))
         rng = torch.Generator()
-        rng.set_state(torch.load(f'{dir_name}{resume_epoch}_s{resume_split}/rng.pt',
+        rng.set_state(torch.load(f'{exist_list[0]}/rng.pt',
                                  map_location = 'cpu'))
+        
+        resume_epoch -= 1
     else:
-        resume_split = 0
-        exist_list = glob.glob(f'{dir_name}*/model.safetensors')
-        exist_list = [x[ : -18] for x in exist_list]
+        resume_split, rng = 0, None
+        exist_list = glob.glob(f'{dir_name}*')
         if exist_list:
             epoch_list = [int(path[len(dir_name) : ]) for path in exist_list]
             resume_epoch = max(epoch_list)
@@ -333,13 +331,13 @@ if __name__ == '__main__':
                 torch.save(adamw.state_dict(),
                            f'{dir_name}{ep + 1}/optimizer.pt')
             else:
-                model.save_pretrained(f'{dir_name}{ep}_s{i + 1}')
+                model.save_pretrained(f'{dir_name}{ep + 1}_s{i + 1}')
                 torch.save(adamw.state_dict(),
-                           f'{dir_name}{ep}_s{i + 1}/optimizer.pt')
+                           f'{dir_name}{ep + 1}_s{i + 1}/optimizer.pt')
                 torch.save(rng.get_state(),
-                           f'{dir_name}{ep}_s{i + 1}/rng.pt')
+                           f'{dir_name}{ep + 1}_s{i + 1}/rng.pt')
             if i:
-                shutil.rmtree(f'{dir_name}{ep}_s{i}')
+                shutil.rmtree(f'{dir_name}{ep + 1}_s{i}')
         
         resume_split, rng = 0, None
         if not test_dfs:

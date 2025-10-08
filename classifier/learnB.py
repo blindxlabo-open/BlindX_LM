@@ -71,9 +71,9 @@ class LMCLBDataCollator(LMDataCollator):
                                                replacement = True,
                                                generator = rng)
             
-        inputs, targets, indexes = [], [], []
+        inputs, targets, indexes = [], [], [x['idx'] for x in examples]
         for i, x in enumerate(examples):
-            input_ids, target, idx = x['input_ids'], x['target'], x['idx']
+            input_ids, target = x['input_ids'], x['target']
             if prob_cut:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
@@ -108,12 +108,10 @@ class LMCLBDataCollator(LMDataCollator):
                 input_ids, target = ''.join(input_ids), ''.join(target)
             inputs.append(input_ids)
             targets.append(target)
-            indexes.append(idx)
 
-        tokenizer = self.tokenizer
-        ret = tokenizer(inputs,
-                        padding = True,
-                        return_tensors = 'pt')
+        ret = self.tokenizer(inputs,
+                             padding = True,
+                             return_tensors = 'pt')
         return ret, inputs, targets, indexes
     
 
@@ -173,17 +171,23 @@ if __name__ == '__main__':
     assert epoch > 0
     assert batch_size > 0
     assert lr > 0
-    assert len(generate_model_ids) >= 2 
-    assert max_length is not None and (max_length > 0 or max_length == -1)
+    assert len(generate_model_ids) >= 2
+    assert max_length > 0 or max_length == -1
     assert random_seed is None or random_seed >= 0
     assert device_id is None or device_id >= -1
     assert working_dir
-    assert weight_decay is not None and weight_decay >= 0
+    assert weight_decay >= 0
     assert sum([fp16, bf16]) <= 1
-    assert prob_cut is not None and 0 <= prob_cut <= 1
-    assert prob_target is not None and 0 <= prob_target <= 1
-    assert lr_decay_ratio and 0 < lr_decay_ratio <= 1
-    assert 0 < logging_steps < 1 or (logging_steps >= 1 and logging_steps.is_integer())
+    assert 0 <= prob_cut <= 1
+    assert 0 <= prob_target <= 1
+    assert 0 < lr_decay_ratio <= 1
+    assert logging_steps > 0
+    if 0 < logging_steps < 1:
+        logging_steps_type_is_float = True
+    else:
+        assert logging_steps.is_integer()
+        logging_steps = int(logging_steps)
+        logging_steps_type_is_float = False
     if device_id is not None:
         os.environ['CUDA_VISIBLE_DEVICES'] = str(device_id)
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
@@ -226,69 +230,87 @@ if __name__ == '__main__':
     dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
 
     max_length_list = []
-    exist_list = glob.glob(f'{dir_name}*')
+    exist_list = glob.glob(f'{dir_name}*/checkpoint-*')
     if exist_list:
-        epoch_list = []
-        for path in exist_list:
-            ep = path[len(dir_name) : ]
-            try:
-                ep = int(ep)
-                if ep <= 0:
-                    raise ValueError
-                epoch_list.append(ep)
-            except ValueError:
-                raise ValueError(f'Invalid EPOCH string found: {ep}\ndir_name = {dir_name}')
-        resume_epoch = max(epoch_list)
+        assert len(exist_list) == 1, f'resuming failed. multiple file_split found. path: {dir_name}*_s*'
+        resume_epoch, resume_step = (int(x) for x in exist_list[0][len(dir_name) : ].split('/checkpoint-'))
 
-        config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+        config = AutoConfig.from_pretrained(exist_list[0],
                                             local_files_only = True).architectures[0]
-        if config == 'BertForSequenceClassification':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                              local_files_only = local_only)
-            model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
-                                                                  local_files_only = True)
+        if config == 'T5ForConditionalGeneration':
+            tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
+                                                    local_files_only = local_only)
+            model = T5ForConditionalGeneration.from_pretrained(exist_list[0],
+                                                               local_files_only = True)
         else:
             raise ValueError(f'model architecture invalid: {config}')
         
         adamw = AdamW(model.parameters(),
                       lr = lr * (lr_decay_ratio ** resume_epoch),
                       weight_decay = weight_decay)
-        adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}/optimizer.pt',
+        adamw.load_state_dict(torch.load(f'{exist_list[0]}/optimizer.pt',
                                          map_location = 'cpu'))
-        stats = torch.load(f'{dir_name}{resume_epoch}/stats.pt',
-                           map_location = 'cpu')
+        rng = torch.Generator()
+        rng.set_state(torch.load(f'{exist_list[0]}/rng.pt',
+                                 map_location = 'cpu'))
+        
+        resume_epoch -= 1
     else:
-        resume_epoch = 0
-        if random_seed is not None:
-            torch.manual_seed(random_seed)
-            
-        if init_model == 'tohoku-nlp/bert-base-japanese-v3':
-            tokenizer = BertJapaneseTokenizer.from_pretrained(init_model,
-                                                              local_files_only = local_only)
-            model = BertForSequenceClassification.from_pretrained(init_model,
-                                                                  num_labels = len(generate_model_ids),
-                                                                  local_files_only = local_only)
-        elif init_model == 'bert-base':
-            tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                              local_files_only = local_only)
-            model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
-                                                                             num_labels = len(generate_model_ids),
-                                                                             local_files_only = local_only))
-        else:
-            config = AutoConfig.from_pretrained(init_model,
-                                                local_files_only = local_only).architectures[0]
-            if config == 'BertForPreTraining':
+        resume_step, rng = 0, None
+        exist_list = glob.glob(f'{dir_name}*')
+        if exist_list:
+            epoch_list = [int(path[len(dir_name) : ]) for path in exist_list]
+            resume_epoch = max(epoch_list)
+
+            config = AutoConfig.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                local_files_only = True).architectures[0]
+            if config == 'BertForSequenceClassification':
                 tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
                                                                   local_files_only = local_only)
                 model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
-                                                                      local_files_only = local_only)
+                                                                      local_files_only = True)
             else:
                 raise ValueError(f'model architecture invalid: {config}')
+        
+            adamw = AdamW(model.parameters(),
+                          lr = lr * (lr_decay_ratio ** resume_epoch),
+                          weight_decay = weight_decay)
+            adamw.load_state_dict(torch.load(f'{dir_name}{resume_epoch}/optimizer.pt',
+                                             map_location = 'cpu'))
+            stats = torch.load(f'{dir_name}{resume_epoch}/stats.pt',
+                               map_location = 'cpu')
+        else:
+            resume_epoch = 0
+            if random_seed is not None:
+                torch.manual_seed(random_seed)
+            
+            if init_model == 'tohoku-nlp/bert-base-japanese-v3':
+                tokenizer = BertJapaneseTokenizer.from_pretrained(init_model,
+                                                                  local_files_only = local_only)
+                model = BertForSequenceClassification.from_pretrained(init_model,
+                                                                      num_labels = len(generate_model_ids),
+                                                                      local_files_only = local_only)
+            elif init_model == 'bert-base':
+                tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                                  local_files_only = local_only)
+                model = BertForSequenceClassification(BertConfig.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                                                 num_labels = len(generate_model_ids),
+                                                                                 local_files_only = local_only))
+            else:
+                config = AutoConfig.from_pretrained(init_model,
+                                                    local_files_only = local_only).architectures[0]
+                if config == 'BertForPreTraining':
+                    tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3',
+                                                                      local_files_only = local_only)
+                    model = BertForSequenceClassification.from_pretrained(f'{dir_name}{resume_epoch}',
+                                                                          local_files_only = local_only)
+                else:
+                    raise ValueError(f'model architecture invalid: {config}')
     
-        adamw = AdamW(model.parameters(),
-                      lr = lr,
-                      weight_decay = weight_decay)
-        stats = None
+            adamw = AdamW(model.parameters(),
+                          lr = lr,
+                          weight_decay = weight_decay)
+            stats = None
     if max_length != -1:
         assert max_length <= tokenizer.model_max_length
     else:
@@ -340,10 +362,11 @@ if __name__ == '__main__':
     accelerator = Accelerator(mixed_precision = 'fp16' if fp16 else 'bf16' if bf16 else 'no',
                               step_scheduler_with_optimizer = False)
     model, adamw = accelerator.prepare(model, adamw)
-    rng = torch.Generator()
     for ep in range(resume_epoch, epoch):
-        if random_seed is not None:
-            rng.manual_seed(random_seed + ep)
+        if not rng:
+            if random_seed is not None:
+                rng = torch.Generator()
+                rng.manual_seed(random_seed + ep)
 
         model.train()
         lr_ep = lr * (lr_decay_ratio ** ep)
@@ -383,8 +406,9 @@ if __name__ == '__main__':
                                                                rng))
         dataloader = accelerator.prepare(dataloader)
 
-        loss_ep, score_ep, step_ep, print_next, data_size = 0, 0, 0, 1, len(data)
-        for encoding, inputs, targets, indexes in tqdm(dataloader):
+        loss_ep, score_ep, step_ep, data_size, print_next_count = 0, 0, 0, len(data), 1
+        print_next = int(math.ceil(data_size / batch_size) * logging_steps) if logging_steps_type_is_float else logging_steps
+        for step, (encoding, inputs, targets, indexes) in enumerate(tqdm(dataloader)):
             output = model(**encoding)
             probs = F.sigmoid(output.logits, -1)
             
@@ -408,7 +432,6 @@ if __name__ == '__main__':
                                             merge_type,
                                             selected_probs,
                                             max_length = max_length,
-                                            #decoder_input_ids = None, #(add)
                                             device = device,
                                             skip_assertion = False, #True,
                                             debug = True) #(remove)
@@ -432,15 +455,16 @@ if __name__ == '__main__':
             adamw.step()
 
             step_ep += step_batch
-            if (logging_steps < 1 and step_ep >= data_size * logging_steps * print_next) or (isinstance(logging_steps, int) and step_ep >= logging_steps * print_next):
+            if step + 1 == print_next:
                 print_dict = {
                     'loss': f'{loss_ep / step_ep :.4f}',
                     'reward': f'{score_ep / step_ep :.4f}',
                     'learning_rate': lr_ep,
-                    'epoch': f'{ep + step_ep / data_size}' 
+                    'epoch': f'{ep + step_ep / data_size}'
                 }
                 print(f'\r{print_dict}')
-                print_next += 1
+                print_next_count += 1
+                print_next = int(math.ceil(data_size / batch_size) * logging_steps * print_next_count) if logging_steps_type_is_float else logging_steps * print_next_count
             
         print_dict = {
             'loss': loss_ep / step_ep,
