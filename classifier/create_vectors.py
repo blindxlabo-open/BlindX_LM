@@ -95,13 +95,13 @@ if __name__ == '__main__':
     assert max_length > 0 or max_length == -1
     #assert prob_cut is not None and 0 <= prob_cut <= 1
     #assert prob_target is not None and 0 <= prob_target <= 1
-    assert savedir_name and not savedir_name.endswith('.pt')
+    assert savedir_name and savedir_name.endswith('.pt')
     if device_id is not None:
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
     else:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
     
-    #get train file path
+    #get file path
     train_dfs = []
     for df in train_df:
         new = glob_with_sorted_num(df)
@@ -173,7 +173,7 @@ if __name__ == '__main__':
                 token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
                 vectors.append(token_emb)
         
-    vectors = torch.stack(vectors)
+    vectors = torch.stack(vectors).to('cpu')
     mean_vector = vectors.mean(0)
     save_dict = {
         'vectors': vectors,
@@ -184,4 +184,4 @@ if __name__ == '__main__':
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):
         os.makedirs(savedir,
                     exist_ok = True)
-    torch.save(save_dict, f'{savedir_name}.pt')
+    torch.save(save_dict, savedir_name)
