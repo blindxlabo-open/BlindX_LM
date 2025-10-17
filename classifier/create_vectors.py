@@ -77,6 +77,7 @@ if __name__ == '__main__':
     #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--savedir_name', required=True, type=str)
+    parser.add_argument('--save_contain', nargs='+', type=str, default=['mean_vector'])
 
     args = parser.parse_args()
     train_df = args.df
@@ -89,6 +90,7 @@ if __name__ == '__main__':
     #prob_cut = args.prob_cut
     #prob_target = args.prob_target
     savedir_name = args.savedir_name
+    save_contain = args.save_contain
 
     assert batch_size > 0
     assert device_id is None or device_id >= -1
@@ -96,6 +98,7 @@ if __name__ == '__main__':
     #assert prob_cut is not None and 0 <= prob_cut <= 1
     #assert prob_target is not None and 0 <= prob_target <= 1
     assert savedir_name and savedir_name.endswith('.pt')
+    assert set(save_contain) <= {'vectors', 'mean_vector'} and len(save_contain) == len(set(save_contain))
     if device_id is not None:
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
     else:
@@ -173,12 +176,13 @@ if __name__ == '__main__':
                 token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
                 vectors.append(token_emb)
         
-    vectors = torch.stack(vectors).to('cpu')
+    vectors = torch.stack(vectors)
     mean_vector = vectors.mean(0)
     save_dict = {
-        'vectors': vectors,
-        'mean_vector': mean_vector,
+        'vectors': vectors if 'vectors' in save_contain else None,
+        'mean_vector': mean_vector if 'mean_vector' in save_contain else None,
     }
+    print(save_dict.keys())
 
     savedir = os.path.dirname(savedir_name)
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):

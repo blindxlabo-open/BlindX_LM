@@ -73,11 +73,16 @@ if __name__ == '__main__':
     #load vector file
     vector_dict = torch.load(vectorfile,
                              map_location = 'cpu')
-    all_vectors, mean_vector = vector_dict['vectors'], vector_dict['mean_vector']
-    all_vectors_t, mean_vector_t = all_vectors.T, mean_vector.reshape(-1, 1)
-    all_vectors_norm_t = torch.linalg.norm(all_vectors,
-                                           dim = 1).reshape(1, -1)
-    mean_vector_norm = torch.linalg.norm(mean_vector)
+    all_vectors_in_dict, mean_vector_in_dict = 'vectors' in vector_dict, 'mean_vector' in vector_dict
+    if all_vectors_in_dict:
+        all_vectors = vector_dict['vectors']
+        all_vectors_t = all_vectors.T
+        all_vectors_norm_t = torch.linalg.norm(all_vectors,
+                                               dim = 1).reshape(1, -1)
+    if mean_vector_in_dict:
+        mean_vector = vector_dict['mean_vector']
+        mean_vector_t = mean_vector.reshape(-1, 1)
+        mean_vector_norm = torch.linalg.norm(mean_vector)
 
     for i, df in enumerate(test_dfs):
         print(f'\n{i + 1}/{length_df}: {df}')
@@ -118,24 +123,29 @@ if __name__ == '__main__':
                 for attention_mask, last_hidden_state in zip(encoding['attention_mask'], output.last_hidden_state):
                     token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
                     vectors.append(token_emb)
-                vectors = torch.stack(vectors).to('cpu')
+                vectors = torch.stack(vectors)
 
-                #comparing with all_vectors
-                product = torch.matmul(vectors, all_vectors_t)
                 vectors_norm = torch.linalg.norm(vectors,
                                                  dim = 1).reshape(-1, 1)
-                norms = torch.matmul(vectors_norm, all_vectors_norm_t)
-                matrix = product / norms
-                scores = matrix.max(dim = 1).values
-                all_scores = torch.cat((all_scores, scores),
-                                       0)
+
+                #comparing with all_vectors
+                if all_vectors_in_dict:
+                    product = torch.matmul(vectors, all_vectors_t)
+                    norms = torch.matmul(vectors_norm, all_vectors_norm_t)
+                    matrix = product / norms
+                    scores = matrix.max(dim = 1).values
+                    all_scores = torch.cat((all_scores, scores),
+                                           0)
                 
                 #comparing with mean vector
-                product = torch.matmul(vectors, mean_vector_t).squeeze(1)
-                norms = vectors_norm.squeeze(1) * mean_vector_norm
-                matrix = product / norms
-                all_mean_scores = torch.cat((all_mean_scores, matrix),
-                                            0)
+                if mean_vector_in_dict:
+                    product = torch.matmul(vectors, mean_vector_t).squeeze(1)
+                    norms = vectors_norm.squeeze(1) * mean_vector_norm
+                    matrix = product / norms
+                    all_mean_scores = torch.cat((all_mean_scores, matrix),
+                                                0)
                 
-        print(f'Similarity with all vectors: {all_scores.mean().item()}')
-        print(f'Similarity with mean vector: {all_mean_scores.mean().item()}')
+        if all_vectors_in_dict:
+            print(f'Similarity with all vectors: {all_scores.mean().item()}')
+        if mean_vector_in_dict:
+            print(f'Similarity with mean vector: {all_mean_scores.mean().item()}')
