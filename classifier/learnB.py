@@ -386,8 +386,7 @@ if __name__ == '__main__':
                 data = data.map(lambda x: ''.join(x))
             inputs += data['input'].values.tolist()
             targets += data['target'].values.tolist()
-            del data
-    
+            del data    
         data = LMCLBDataset(inputs, targets)
         del inputs, targets
         if not stats:

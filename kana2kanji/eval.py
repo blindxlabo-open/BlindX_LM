@@ -84,7 +84,7 @@ if __name__ == '__main__':
     rng = torch.Generator()
     length_model, length_df = len(models), len(test_dfs)
     for i, (id, tokenizer, model) in enumerate(models):
-        print(f'\n\n[Model {i + 1}/{len(models)}] {id}',
+        print(f'\n\n[Model {i + 1}/{length_model}] {id}',
               end = '')
         if random_seed is not None:
             rng.manual_seed(random_seed)
@@ -120,10 +120,9 @@ if __name__ == '__main__':
             output = trainer.evaluate(eval_dataset = data)
             print(output)
 
-            #steps = math.ceil(length / batch_size)
             loss = output['eval_loss']
-            all_loss += loss * length #steps #
-            all_steps += length #steps #
+            all_loss += loss * length
+            all_steps += length
             print(f'loss: {loss}')
 
             del data, trainer

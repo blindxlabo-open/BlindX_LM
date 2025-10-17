@@ -2,6 +2,7 @@ from transformers import (
     AutoConfig,
     BertConfig,
     BertForPreTraining,
-    BertForSequenceClassification,
-    BertJapaneseTokenizer
+    #BertForSequenceClassification,
+    BertJapaneseTokenizer,
+    BertModel,
 )

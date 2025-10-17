@@ -58,8 +58,9 @@ if __name__ == "__main__":
     assert threshold is None or 0 <= threshold <= 1
     assert max_length is not None and (max_length > 0 or max_length == -1)
     assert device_id is None or device_id >= -1
-    assert input_file and len(input_file) == 2, 'input must be 2 arguments: [dir_path, sheet name]'
+    assert input_file and len(input_file) == 2, 'input_file must be 2 arguments: [dir_path, sheet name]'
     assert input_file[0].endswith('.xlsx') and input_file[1] in ('row', 'fixkana')
+    assert os.path.exists(input_file[0]), f'input_file not found. Check path and try again. ({input_file[0]})'
     assert output_file and output_file.endswith('.txt')
     #assert sum([fp16, bf16]) <= 1
 

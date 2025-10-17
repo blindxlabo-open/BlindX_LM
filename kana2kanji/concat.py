@@ -10,7 +10,7 @@ from create import (
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('dir_name', nargs='+', type=str)
-    parser.add_argument('--savedir_name', type=str, default=None)
+    parser.add_argument('--savedir_name', '-s', type=str, default=None)
     parser.add_argument('--verbose', type=int, default=1)
 
     args = parser.parse_args()
@@ -40,5 +40,7 @@ if __name__ == '__main__':
                          axis = 0,
                          ignore_index = True)
 
+    if verbose:
+        print(f'(saving... {savedir_name}.pkl)')
     with open(f'{savedir_name}.pkl', 'wb') as f:
         pickle.dump(data, f)
