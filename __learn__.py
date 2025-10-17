@@ -32,7 +32,7 @@ class LMDataset(Dataset):
                     idx: int):
         return {
             'input_ids': self.input[idx],
-            'label': self.target[idx] if self.length else None,
+            'label': self.target[idx] if self.target else None,
         }
     
 

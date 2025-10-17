@@ -71,9 +71,6 @@ if __name__ == '__main__':
     parser.add_argument('--model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
     parser.add_argument('--batch_size', '-b', type=int, default=1)
     parser.add_argument('--device_id', type=int, default=None)
-    #parser.add_argument('--fp16', action='store_true')
-    #parser.add_argument('--bf16', action='store_true')
-    #parser.add_argument('--tf32', action='store_true')
     #parser.add_argument('--torch_compile', action='store_true')
     parser.add_argument('--local_only', action='store_true')
     parser.add_argument('--max_length', type=int, default=256)
@@ -86,9 +83,6 @@ if __name__ == '__main__':
     modelname = args.model
     batch_size = args.batch_size
     device_id = args.device_id
-    #fp16 = args.fp16
-    #bf16 = args.bf16
-    #tf32 = args.tf32
     #torch_compile = args.torch_compile
     local_only = bool(args.local_only)
     max_length = args.max_length
@@ -98,7 +92,6 @@ if __name__ == '__main__':
 
     assert batch_size > 0
     assert device_id is None or device_id >= -1
-    #assert not (fp16 and bf16)
     assert max_length > 0 or max_length == -1
     #assert prob_cut is not None and 0 <= prob_cut <= 1
     #assert prob_target is not None and 0 <= prob_target <= 1
@@ -138,6 +131,7 @@ if __name__ == '__main__':
         max_length = tokenizer.model_max_length
 
     #create vectors
+    #torch.compile
     model.eval().to(device)
     
     print_dfs, _, max_count = str_with_space(train_dfs)
