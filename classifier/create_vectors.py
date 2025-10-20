@@ -178,11 +178,11 @@ if __name__ == '__main__':
         
     vectors = torch.stack(vectors)
     mean_vector = vectors.mean(0)
-    save_dict = {
-        'vectors': vectors if 'vectors' in save_contain else None,
-        'mean_vector': mean_vector if 'mean_vector' in save_contain else None,
-    }
-    print(save_dict.keys())
+    save_dict = dict()
+    if 'vectors' in save_contain:
+        save_dict['vectors'] = vectors
+    if 'mean_vector' in save_contain:
+        save_dict['mean_vector'] = mean_vector
 
     savedir = os.path.dirname(savedir_name)
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):

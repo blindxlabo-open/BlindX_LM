@@ -73,14 +73,13 @@ if __name__ == '__main__':
     #load vector file
     vector_dict = torch.load(vectorfile,
                              map_location = 'cpu')
-    all_vectors_in_dict, mean_vector_in_dict = 'vectors' in vector_dict, 'mean_vector' in vector_dict
+    all_vectors, mean_vector = vector_dict.get('vectors', None), vector_dict.get('mean_vector', None)
+    all_vectors_in_dict, mean_vector_in_dict = all_vectors is not None, mean_vector is not None
     if all_vectors_in_dict:
-        all_vectors = vector_dict['vectors']
         all_vectors_t = all_vectors.T
         all_vectors_norm_t = torch.linalg.norm(all_vectors,
                                                dim = 1).reshape(1, -1)
     if mean_vector_in_dict:
-        mean_vector = vector_dict['mean_vector']
         mean_vector_t = mean_vector.reshape(-1, 1)
         mean_vector_norm = torch.linalg.norm(mean_vector)
 
