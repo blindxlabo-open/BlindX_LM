@@ -6,3 +6,4 @@ model_list.xlsx
 /kana2kanji/output
 create_data_reazonspeech.py
 kana2kanji/output*.txt
+/classifier/output

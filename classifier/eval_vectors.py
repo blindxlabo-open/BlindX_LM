@@ -1,10 +1,11 @@
 from create_vectors import *
+from torch.distributions.multivariate_normal import MultivariateNormal
     
 
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('df', nargs='+', type=str)
-    parser.add_argument('--vector', type=str, required=True)
+    parser.add_argument('--vector', '-v', type=str, required=True)
     parser.add_argument('--model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
     parser.add_argument('--batch_size', '-b', type=int, default=1)
     parser.add_argument('--device_id', type=int, default=None)
@@ -68,21 +69,30 @@ if __name__ == '__main__':
         max_length = tokenizer.model_max_length
 
     #torch.compile
-    model.eval().to(device)
+    classifier_initialize(model, tokenizer, device)
 
     #load vector file
     vector_dict = torch.load(vectorfile,
                              map_location = 'cpu')
-    all_vectors, mean_vector = vector_dict.get('vectors', None), vector_dict.get('mean_vector', None)
-    all_vectors_in_dict, mean_vector_in_dict = all_vectors is not None, mean_vector is not None
-    if all_vectors_in_dict:
+    all_vectors, mean_vector, covariance = vector_dict.get('vectors', None), vector_dict.get('mean_vector', None), vector_dict.get('covariance', None)
+    available_all_vectors_similarity, available_mean_vector_similarity = all_vectors is not None, mean_vector is not None
+    available_pdf = available_mean_vector_similarity and covariance is not None
+    availables = []
+    if available_all_vectors_similarity:
+        availables.append('cos-similarity with mean of all vectors')
         all_vectors_t = all_vectors.T
         all_vectors_norm_t = torch.linalg.norm(all_vectors,
                                                dim = 1).reshape(1, -1)
-    if mean_vector_in_dict:
+    if available_mean_vector_similarity:
+        availables.append('cos-similarity with mean vector')
         mean_vector_t = mean_vector.reshape(-1, 1)
         mean_vector_norm = torch.linalg.norm(mean_vector)
-
+    if available_pdf:
+        availables.append('PDF mean of multivariate normal dist')
+        mn = MultivariateNormal(mean_vector, covariance)
+    
+    print(f'Available methods: {availables}')
+    
     for i, df in enumerate(test_dfs):
         print(f'\n{i + 1}/{length_df}: {df}')
         with open(df, 'rb') as f:
@@ -113,6 +123,8 @@ if __name__ == '__main__':
                                  dtype = float)
         all_mean_scores = torch.empty(0,
                                       dtype = float)
+        all_pdfs = torch.empty(0,
+                               dtype = float)
         with torch.no_grad():
             for encoding in tqdm(dataloader):
                 encoding = {k: v.to(device) for k, v in encoding.items()}
@@ -127,8 +139,7 @@ if __name__ == '__main__':
                 vectors_norm = torch.linalg.norm(vectors,
                                                  dim = 1).reshape(-1, 1)
 
-                #comparing with all_vectors
-                if all_vectors_in_dict:
+                if available_all_vectors_similarity:
                     product = torch.matmul(vectors, all_vectors_t)
                     norms = torch.matmul(vectors_norm, all_vectors_norm_t)
                     matrix = product / norms
@@ -136,15 +147,21 @@ if __name__ == '__main__':
                     all_scores = torch.cat((all_scores, scores),
                                            0)
                 
-                #comparing with mean vector
-                if mean_vector_in_dict:
+                if available_mean_vector_similarity:
                     product = torch.matmul(vectors, mean_vector_t).squeeze(1)
                     norms = vectors_norm.squeeze(1) * mean_vector_norm
                     matrix = product / norms
                     all_mean_scores = torch.cat((all_mean_scores, matrix),
                                                 0)
+                    
+                if available_pdf:
+                    pdfs = torch.exp(mn.log_prob(vectors))
+                    all_pdfs = torch.cat((all_pdfs, pdfs),
+                                         0)
                 
-        if all_vectors_in_dict:
-            print(f'Similarity with all vectors: {all_scores.mean().item()}')
-        if mean_vector_in_dict:
-            print(f'Similarity with mean vector: {all_mean_scores.mean().item()}')
+        if available_all_vectors_similarity:
+            print(f'cos-similarity with mean of all vectors: {all_scores.mean().item()}')
+        if available_mean_vector_similarity:
+            print(f'cos-similarity with mean vector: {all_mean_scores.mean().item()}')
+        if available_pdf:
+            print(f'PDF mean of multivariate normal dist: {all_pdfs.mean().item()}')

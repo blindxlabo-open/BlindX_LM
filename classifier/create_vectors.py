@@ -6,6 +6,20 @@ from __learn__ import *
 from torch.utils.data import DataLoader
 
 
+def classifier_initialize(model,
+                          tokenizer,
+                          device: str):
+    assert model
+    assert tokenizer
+    assert device
+    
+    model.eval().to(device)
+    input_ids = tokenizer(' ',
+                          return_tensors = 'pt').input_ids.to(device)
+    with torch.no_grad():
+        model(input_ids)
+
+
 class LMCLDataCollator(LMDataCollator):
     def __call__(self,
                  examples):
@@ -76,8 +90,8 @@ if __name__ == '__main__':
     parser.add_argument('--max_length', type=int, default=256)
     #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
-    parser.add_argument('--savedir_name', required=True, type=str)
-    parser.add_argument('--save_contain', nargs='+', type=str, default=['mean_vector'])
+    parser.add_argument('--savedir_name', '-s', required=True, type=str)
+    parser.add_argument('--save_contain', nargs='+', type=str, default=['mean_vector', 'covariance'])
 
     args = parser.parse_args()
     train_df = args.df
@@ -98,7 +112,7 @@ if __name__ == '__main__':
     #assert prob_cut is not None and 0 <= prob_cut <= 1
     #assert prob_target is not None and 0 <= prob_target <= 1
     assert savedir_name and savedir_name.endswith('.pt')
-    assert set(save_contain) <= {'vectors', 'mean_vector'} and len(save_contain) == len(set(save_contain))
+    assert set(save_contain) <= {'vectors', 'mean_vector', 'covariance'} and len(save_contain) == len(set(save_contain))
     if device_id is not None:
         device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
     else:
@@ -135,7 +149,7 @@ if __name__ == '__main__':
 
     #create vectors
     #torch.compile
-    model.eval().to(device)
+    classifier_initialize(model, tokenizer, device)
     
     print_dfs, _, max_count = str_with_space(train_dfs)
     
@@ -177,12 +191,16 @@ if __name__ == '__main__':
                 vectors.append(token_emb)
         
     vectors = torch.stack(vectors)
-    mean_vector = vectors.mean(0)
+
     save_dict = dict()
     if 'vectors' in save_contain:
         save_dict['vectors'] = vectors
     if 'mean_vector' in save_contain:
+        mean_vector = vectors.mean(0)
         save_dict['mean_vector'] = mean_vector
+    if 'covariance' in save_contain:
+        covariance = vectors.T.cov()
+        save_dict['covariance'] = covariance
 
     savedir = os.path.dirname(savedir_name)
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):
