@@ -200,7 +200,8 @@ if __name__ == '__main__':
         save_dict['mean_vector'] = mean_vector
     if 'covariance' in save_contain:
         #covariance = vectors.T.cov()
-        covariance = np.cov(vectors.to(torch.float64).numpy(),
+        print(vectors.dtype)
+        covariance = np.cov(vectors.numpy(),
                             rowvar = True)
         covariance = torch.from_numpy(covariance).to(torch.float64)
         save_dict['covariance'] = covariance
