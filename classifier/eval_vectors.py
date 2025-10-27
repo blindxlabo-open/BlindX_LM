@@ -13,6 +13,7 @@ if __name__ == '__main__':
     #parser.add_argument('--torch_compile', action='store_true')
     parser.add_argument('--local_only', action='store_true')
     parser.add_argument('--max_length', type=int, default=256)
+    parser.add_argument('--method', '-m', nargs='+', type=str, choices=['all_vectors', 'mean_vector', 'pdf'], default=None)
     #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
     #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
 
@@ -25,6 +26,7 @@ if __name__ == '__main__':
     #torch_compile = args.torch_compile
     local_only = bool(args.local_only)
     max_length = args.max_length
+    method = args.method
     #prob_cut = args.prob_cut
     #prob_target = args.prob_target
 
@@ -32,6 +34,7 @@ if __name__ == '__main__':
     assert batch_size > 0
     assert device_id is None or device_id >= -1
     assert max_length > 0 or max_length == -1
+    assert method is None or len(method) == len(set(method))
     #assert prob_cut is not None and 0 <= prob_cut <= 1
     #assert prob_target is not None and 0 <= prob_target <= 1
     if device_id is not None:
@@ -76,8 +79,8 @@ if __name__ == '__main__':
     vector_dict = torch.load(vectorfile,
                              map_location = 'cpu')
     all_vectors, mean_vector, covariance = vector_dict.get('vectors', None), vector_dict.get('mean_vector', None), vector_dict.get('covariance', None)
-    available_all_vectors_similarity, available_mean_vector_similarity = all_vectors is not None, mean_vector is not None
-    available_pdf = available_mean_vector_similarity and covariance is not None
+    available_all_vectors_similarity, available_mean_vector_similarity = all_vectors is not None and 'all_vectors' in method, mean_vector is not None and 'mean_vector' in method
+    available_pdf = available_mean_vector_similarity and covariance is not None and 'pdf' in method
     availables = []
     if available_all_vectors_similarity:
         availables.append('cos-similarity with mean of all vectors')
@@ -159,8 +162,6 @@ if __name__ == '__main__':
                     
                 if available_pdf:
                     pdfs = torch.exp(mn.log_prob(vectors))
-                    #pdfs = mn.pdf(vectors.numpy())
-                    #pdfs = torch.from_numpy(pdfs)
                     all_pdfs = torch.cat((all_pdfs, pdfs),
                                          0)
                 
