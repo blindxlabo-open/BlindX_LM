@@ -1,6 +1,6 @@
 from create_vectors import *
-#from torch.distributions.multivariate_normal import MultivariateNormal
-from scipy.stats import multivariate_normal
+from torch.distributions.multivariate_normal import MultivariateNormal
+#from scipy.stats import multivariate_normal
 
 
 if __name__ == '__main__':
@@ -90,9 +90,9 @@ if __name__ == '__main__':
         mean_vector_norm = torch.linalg.norm(mean_vector)
     if available_pdf:
         availables.append('PDF mean of multivariate normal dist')
-        #mn = MultivariateNormal(mean_vector, covariance)
-        mn = multivariate_normal(mean = mean_vector.numpy(),
-                                 cov = covariance.numpy())
+        mn = MultivariateNormal(mean_vector, covariance)
+        #mn = multivariate_normal(mean = mean_vector.numpy(),
+        #                         cov = covariance.numpy())
     
     print(f'Available methods: {availables}')
     
@@ -158,9 +158,9 @@ if __name__ == '__main__':
                                                 0)
                     
                 if available_pdf:
-                    #pdfs = torch.exp(mn.log_prob(vectors))
-                    pdfs = mn.pdf(vectors.numpy())
-                    pdfs = torch.from_numpy(pdfs)
+                    pdfs = torch.exp(mn.log_prob(vectors))
+                    #pdfs = mn.pdf(vectors.numpy())
+                    #pdfs = torch.from_numpy(pdfs)
                     all_pdfs = torch.cat((all_pdfs, pdfs),
                                          0)
                 
