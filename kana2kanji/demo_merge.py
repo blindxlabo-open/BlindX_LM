@@ -82,7 +82,7 @@ def _merge_generate(text: str,
             all_model_times.append(result['model_time'])
             all_process_times.append(result['process_time'])
     
-    if merge_type in ("a", "d"):
+    if merge_type in ('MV', 'MVwCL'):
         result_ = merge_algorithm1(
             all_texts,
             probs = classifier_probs,
@@ -90,7 +90,7 @@ def _merge_generate(text: str,
             debug = debug
         )
         text = result_['seq']
-    elif merge_type in ("a'", "d'"):
+    elif merge_type in ('MVT', 'MVTwCL'):
         result_ = merge_algorithm2(
             [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
             probs = classifier_probs,
@@ -99,7 +99,7 @@ def _merge_generate(text: str,
         )
         text = tokenizer.decode(tokenizer.convert_tokens_to_ids(result_['seq']),
                                 skip_special_tokens = True)
-    elif merge_type in ("c", "e"):
+    elif merge_type in ('TPM', 'TP*CLM'):
         result_ = merge_algorithm3(
             [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
             all_probs,
@@ -109,7 +109,7 @@ def _merge_generate(text: str,
         )
         text = tokenizer.decode(tokenizer.convert_tokens_to_ids(result_['seq']),
                                 skip_special_tokens = True)
-    elif merge_type in ("f", "g"):
+    elif merge_type in ('TPaM', 'TPwaCLM'):
         result_ = merge_algorithm4(
             [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
             all_probs,
@@ -156,15 +156,14 @@ def merge_generate(text: str,
         assert text is not None
         assert models and all(models)
         assert tokenizer
-        assert merge_type and merge_type.lower() in ("a", "a'", "b", "c", "d", "d'", "e", "f", "g")
-        if merge_type.lower() in ("b", "d", "d'", "e", "g"):
+        assert merge_type in ('MV', 'MVwCL', 'MVT', 'MVTwCL', 'TPM', 'TP*CLM', 'TPaM', 'TPwaCLM', 'CLM')
+        if merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM'):
             assert classifier_probs is not None and classifier_probs.shape == (len(models), )
         assert model_cut_with_threshold is None or 0 <= model_cut_with_threshold <= 1
         assert max_length and 0 < max_length <= tokenizer.model_max_length
         assert num_beams and num_beams > 0
         assert decoder_input_ids is None or (decoder_input_ids.dim() == 2 and decoder_input_ids.shape[0] == 1)
     
-    merge_type = merge_type.lower()
     selected_indexes = list(range(len(models)))
     if classifier_probs is not None and model_cut_with_threshold is not None:
         selected_indexes = (classifier_probs >= model_cut_with_threshold).nonzero().squeeze(-1)
@@ -195,18 +194,18 @@ def merge_generate(text: str,
         classifier_probs = classifier_probs[selected_indexes] - model_cut_with_threshold
         selected_indexes = selected_indexes.numpy().tolist()
     
-    if merge_type == "b":
+    if merge_type == 'CLM':
         max_index = classifier_probs.argmax(-1).item()
         selected_indexes = [selected_indexes[max_index]]
         models = [models[max_index]]
         classifier_probs = None
-    elif merge_type in ("a", "a'", "c", "f"):
+    elif merge_type in ('MV', 'MVT', 'TPM', 'TPaM'):
         classifier_probs = None
 
     result = _merge_generate(text,
                              models,
                              tokenizer,
-                             merge_type if merge_type != "b" else "a",
+                             merge_type if merge_type != 'CLM' else 'MV',
                              classifier_probs,
                              max_length,
                              return_time,
@@ -217,7 +216,7 @@ def merge_generate(text: str,
                              debug)
     result['selected_models'] = selected_indexes
     if return_time:
-        if merge_type == "b":
+        if merge_type == 'CLM':
             result['merge_time'] = 0
         result['process_time'] = perf_counter() - start
     return result
@@ -227,7 +226,7 @@ if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--models', type=str, nargs='+', required=True)
     parser.add_argument('--names', type=str, nargs='+', default=None)
-    parser.add_argument('merge_type', type=str, choices=["a", "a'", "b", "c", "d", "d'", "e", "f", "g"])
+    parser.add_argument('merge_type', type=str, choices=['MV', 'MVwCL', 'MVT', 'MVTwCL', 'TPM', 'TP*CLM', 'TPaM', 'TPwaCLM', 'CLM'])
     parser.add_argument('--classifier', type=str, default=None)
     parser.add_argument('-A', action='store_true')
     parser.add_argument('-B', action='store_true')
@@ -271,7 +270,7 @@ if __name__ == '__main__':
         assert len(model_ids) == len(names)
     else:
         names = [f'Model{i + 1}' for i in range(len(model_ids))]
-    if merge_type in ("b", "d", "d'", "e", "g"):
+    if merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM'):
         assert classifier_id
     if classifier_id:
         assert sum([classifier_A, classifier_B]) == 1, 'one of "-A" and "-B" must be specified'
@@ -355,7 +354,7 @@ if __name__ == '__main__':
     merge_generate(' ',
                    models,
                    tokenizer,
-                   "a",
+                   'MV',
                    max_length = 2,
                    device = device)
     
@@ -392,7 +391,7 @@ if __name__ == '__main__':
                                         skip_special_tokens = True)
             classifier_probs = None
         
-            if classifier and (threshold is not None or merge_type in ("b", "d", "d'", "e", "g")):
+            if classifier and (threshold is not None or merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM')):
                 result = classify(text,
                                   classifier,
                                   classifier_tokenizer,

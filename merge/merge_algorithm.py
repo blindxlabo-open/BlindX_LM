@@ -46,7 +46,7 @@ def get_diffs_and_corrs(seqs,
 def merge_algorithm1(seqs,
                      probs = None,
                      return_time: bool = False,
-                     debug: bool = False): #a, d
+                     debug: bool = False): #MV, MVwCL
     start = perf_counter()
     assert seqs
     if probs is not None:
@@ -105,7 +105,7 @@ def merge_algorithm1(seqs,
 def merge_algorithm2(seqs,
                      probs = None,
                      return_time: bool = False,
-                     debug: bool = False): #a', d'
+                     debug: bool = False): #MVT, MVTwCL
     start = perf_counter()
     assert seqs
     if probs is not None:
@@ -169,7 +169,7 @@ def merge_algorithm3(seqs,
                      scores,
                      probs = None,
                      return_time: bool = False,
-                     debug: bool = False): #c, e
+                     debug: bool = False): #TPM, TP*CLM
     start = perf_counter()
     assert seqs
     if probs is not None:
@@ -235,7 +235,7 @@ def merge_algorithm4(seqs,
                      scores,
                      probs = None,
                      return_time: bool = False,
-                     debug: bool = False): #f, g
+                     debug: bool = False): #TPaM, TPwaCLM
     start = perf_counter()
     assert seqs
     if probs is not None:

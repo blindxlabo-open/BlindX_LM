@@ -1,6 +1,7 @@
 import sys
 sys.path.append('..')
 from classifier.__init_var__ import *
+from _mecab import get_pair_split
 from __demo__ import *
 from demo_merge import (
     classify,
@@ -8,13 +9,14 @@ from demo_merge import (
 )
 import evaluate
 from __init_var__ import *
+import MeCab
 from merge.distance import levenshtein_with_css
 
 
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument('--models', type=str, nargs='+', required=True)
-    parser.add_argument('merge_type', type=str, choices=["a", "a'", "b", "c", "d", "d'", "e", "f", "g"])
+    parser.add_argument('merge_type', type=str, choices=['MV', 'MVT', 'TPM', 'TPaM'])
     parser.add_argument('--classifier', type=str, default=None)
     parser.add_argument('-A', action='store_true')
     parser.add_argument('-B', action='store_true')
@@ -51,7 +53,7 @@ if __name__ == "__main__":
     input_file = args.input
     output_file = args.output
     encoding = args.encoding
-    if merge_type in ("b", "d", "d'", "e", "g"):
+    if merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM'):
         assert classifier_id
     if classifier_id:
         assert sum([classifier_A, classifier_B]) == 1, 'one of "-A" and "-B" must be specified'
@@ -137,7 +139,7 @@ if __name__ == "__main__":
     merge_generate(' ',
                    models,
                    tokenizer,
-                   "a",
+                   'MV',
                    max_length = 2,
                    device = device)
     
@@ -150,9 +152,10 @@ if __name__ == "__main__":
     del inputs
     assert len(kanas) == len(kanjis), f'number of kanas and kanjis must be the same: {len(kanas)}, {len(kanjis)}'
 
-    keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU']
+    keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
     scores = {key: [] for key in keys}
     bleu = evaluate.load('bleu')
+    tagger = MeCab.Tagger('-d D:/BlindXV2/neologd')
     first_line = True
     with open(output_file, 'w', encoding = encoding) as f:
         for kana, kanji in tqdm(list(zip(kanas, kanjis)),
@@ -160,7 +163,7 @@ if __name__ == "__main__":
             start = perf_counter()
             
             classifier_probs = None
-            if classifier and (threshold is not None or merge_type in ("b", "d", "d'", "e", "g")):
+            if classifier and (threshold is not None or merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM')):
                 result = classify(kana,
                                   classifier,
                                   classifier_tokenizer,
@@ -207,6 +210,17 @@ if __name__ == "__main__":
             except ZeroDivisionError:
                 score = 0
             scores['BLEU'].append(score)
+
+            #1-WER
+            words, _, _ = get_pair_split(text,
+                                         tagger,
+                                         fix = [])
+            words_target, _, _ = get_pair_split(kanji,
+                                                tagger,
+                                                fix = [])
+            distance, _ = levenshtein_with_css(words, words_target)
+            max_l = max(len(words), len(words_target))
+            scores['1-WER'].append(1 - distance / max_l)
 
     for key in keys:
         out_str = f'[{key}]\n'
