@@ -182,8 +182,8 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', '-b', type=int, default=1)
     parser.add_argument('--device_id', type=int, default=None)
     parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
-    parser.add_argument('--contain', '-c', nargs='+', type=str, choice=VECTOR_ELEMENTS, default=['mean_vector'])
+    #parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
+    parser.add_argument('--contain', '-c', nargs='+', type=str, choices=VECTOR_ELEMENTS, default=['mean_vector'])
 
     args = parser.parse_args()
     savepath = args.path
@@ -194,7 +194,7 @@ if __name__ == '__main__':
     batch_size = args.batch_size
     device_id = args.device_id
     local_only = bool(args.local_only)
-    random_seed = args.random_seed
+    #random_seed = args.random_seed
     contain = args.contain
 
     assert savepath.endswith('.pt')
@@ -202,7 +202,7 @@ if __name__ == '__main__':
     #assert 0 <= prob_target <= 1
     assert batch_size > 0
     assert device_id is None or device_id >= -1
-    assert random_seed is None or random_seed >= 0
+    #assert random_seed is None or random_seed >= 0
     assert len(contain) == len(set(contain)), f'Duplicate "contain" elements found. Check args and try again: {contain}'
 
     #load model and tokenizer, and create dataloader
