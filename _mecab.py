@@ -1,56 +1,62 @@
 from csv import reader
-from __init__ import (
-    np,
-    pd,
-)
 from jaconv import kata2hira
-import MeCab
+from MeCab import Tagger
+import numpy as np
 
 
-def fix_nichime(kanji: list,
-                kana: list,
-                rng: np.random.Generator = None):
-    for ind, (i, o) in enumerate(zip(kana, kanji)):
-        if o.endswith('日目') and i[-1] not in 'めくまこ':
-            kana[ind] += 'め'
-            if kana[ind] == 'ついたちめ':
+
+def fix_nichime(input: list[str],
+                label: list[str],
+                rng: np.random.Generator = None) -> tuple[list[str], list[str]]: #input, label
+    assert input is not None and label is not None
+    assert len(input) == len(label)
+
+    for index, (i, l) in enumerate(zip(input, label)):
+        if l.endswith('日目') and i[-1] not in 'めくまこ':
+            input[index] += 'め'
+            if input[index] == 'ついたちめ':
                 if rng is None:
                     rng = np.random.default_rng()
-                kana[ind] = rng.choice(['いちにちめ', '1にちめ', '１にちめ'])
-        elif o == '一日' and i == 'ひといち':
-            kana[ind] = 'いちにち'
-        elif o == '二日' and i == 'にの':
-            kana[ind] = 'ふつか'
-    return kanji, kana
+                input[index] = rng.choice(['いちにちめ', '1にちめ', '１にちめ'])
+        elif l == '一日' and i == 'ひといち':
+            input[index] = 'いちにち'
+        elif l == '二日' and i == 'にの':
+            input[index] = 'ふつか'
+    return input, label
 
 
-def get_length(data: list | pd.Series):
-    if isinstance(data, list):
-        data = pd.Series(data)
-    print(data.describe(percentiles = np.arange(0.9, 1., 0.01)))
 
+_space_char = (' ', '\t', '\n')
 
-space_char = (' ', '\t', '\n')
 
 
 def get_pair_split(text: str,
-                   tagger,
-                   pronounce: bool = False,
+                   tagger: Tagger,
                    fix: list = [fix_nichime],
+                   pronounce: bool = False,
                    rng: np.random.Generator = None,
-                   debug: bool = False):
+                   debug: bool = False,
+                   skip_assertion: bool = False) -> tuple[list[str], list[str], list[int]]: #input, label, cut
+    if not skip_assertion:
+        assert text is not None
+        assert tagger
+        assert fix is not None and all(callable(f) for f in fix)
+
     node = tagger.parseToNode(text)
-    kanji, kana, cut = [], [], []
+    spl_index = 8 if pronounce else 7
+
+    input, label, cut = [], [], []
     index, cut_index, length = 0, None, len(text)
     while node:
         spl = list(reader([node.feature],
                           quotechar = '"'))[0]
         if debug:
             print(node.surface, spl)
-        while index < length and text[index] in space_char:
+
+        while index < length and text[index] in _space_char:
             char = text[index]
-            kanji.append(char)
-            kana.append(char)
+            input.append(char)
+            label.append(char)
             if char == '\n':
                 cut_index = index
             elif cut_index is not None:
@@ -62,18 +68,18 @@ def get_pair_split(text: str,
             continue
 
         if spl[1] == '句点' or (cut_index is not None and spl[1] == '括弧閉'):
-            cut_index = len(kanji)
+            cut_index = len(label)
         elif cut_index is not None:
             cut.append(cut_index)
             cut_index = None
-        kanji.append(node.surface)
-        if not pronounce:
-            kana.append(kata2hira(spl[7]) if len(spl) > 7 else kata2hira(node.surface))
-        else:
-            kana.append(kata2hira(spl[8]) if len(spl) > 8 else kata2hira(node.surface))
+        input.append(kata2hira(spl[spl_index] if len(spl) > spl_index else node.surface))
+        label.append(node.surface)
+
         index += len(node.surface)
         node = node.next
 
     for f in fix:
-        kanji, kana = f(kanji, kana, rng)
-    return kanji, kana, cut
+        input, label = f(input = input,
+                         label = label,
+                         rng = rng)
+    return input, label, cut

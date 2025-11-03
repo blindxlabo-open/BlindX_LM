@@ -1,10 +1,11 @@
-import sys
-sys.path.append('..')
-from __init__ import *
-from create import (
+from argparse import ArgumentParser
+from .create import (
+    concat_df,
     create_df,
-    glob_with_sorted_num
 )
+from _path import get_paths
+import pickle
+
 
 
 if __name__ == '__main__':
@@ -23,22 +24,16 @@ if __name__ == '__main__':
     else:
         savedir_name = dir_name[0]
 
-    files = []
-    for name in dir_name:
-        new = glob_with_sorted_num(name)
-        assert new, f'No files are found. Check dir_name and try again: {name}'
-        files += new
-    assert len(files) == len(set(files)), 'duplicate file found for dir_name'
+    paths = get_paths(*dir_name)
 
     data = create_df()
-    for df in files:
+    for path in paths:
         if verbose:
-            print(df)
-        with open(df, 'rb') as f:
+            print(path)
+        with open(path, 'rb') as f:
             new = pickle.load(f)
-        data = pd.concat((data, new),
-                         axis = 0,
-                         ignore_index = True)
+
+        data = concat_df(data, new)
 
     if verbose:
         print(f'(saving... {savedir_name}.pkl)')

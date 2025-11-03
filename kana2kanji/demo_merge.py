@@ -1,422 +1,289 @@
-import sys
-sys.path.append('..')
-from classifier.__init_var__ import *
-from kana2kanji.demo import *
+from argparse import ArgumentParser
+from .demo import (
+    generate,
+    _get_input,
+)
+from _device import device_id_to_device
 from merge.merge_algorithm import (
     merge_algorithm1,
     merge_algorithm2,
     merge_algorithm3,
-    merge_algorithm4
+    merge_algorithm4,
+    merge_algorithm5,
 )
+from ._model import (
+    load_model,
+    T5Tokenizer,
+)
+from _str_with_space import str_with_space
+import sys
+from time import perf_counter
+import torch
 
 
-def classify(text: str,
-             model,
-             tokenizer,
-             classifier_B: bool,
-             return_time: bool = False,
-             device: str = None,
-             skip_assertion: bool = False):
-    start = perf_counter()
-    if not skip_assertion:
-        assert text is not None
-        assert model
-        assert tokenizer
-    
-    if device is None:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    model.eval().to(device)
-    input_ids = tokenizer(text,
-                          return_tensors = 'pt').input_ids.to(device)
 
-    start2 = perf_counter()
-    with torch.no_grad():
-        output = model(input_ids)
-    end2 = perf_counter()
-
-    result = {
-        'scores': F.softmax(output.logits[0].to('cpu'),
-                            -1) if not classifier_B else
-                  F.sigmoid(output.logits[0].to('cpu'))  
-    }
-    if return_time:
-        result['model_time'] = end2 - start2
-        result['process_time'] = perf_counter() - start
-
-    return result
+MERGE_TYPES_BY_ALGORITHM = [['CLM'], #no merge algorithm
+                            ['MV', 'MVwCL', 'MVT', 'MVTwCL'], #1
+                            ['TPM', 'TP*CLM', 'TPgM', 'TPg*CLM'], #2
+                            ['TPaM', 'TPwaCLM', 'TPgaM', 'TPgwaCLM'], #3
+                            ['TPEM'], #4
+                            ['TPEaM', 'TPEwaCLM']] #5
+MERGE_TYPES = [t for lst in MERGE_TYPES_BY_ALGORITHM for t in lst]
+MERGE_TYPES_REQUIRE_CLASSIFIER = [t for t in MERGE_TYPES if 'CL' in t]
 
 
-def _merge_generate(text: str,
-                    models: list | tuple,
-                    tokenizer,
-                    merge_type: str,
-                    classifier_probs = None,
-                    max_length: int = 256,
-                    return_time: bool = False,
-                    return_each_result: bool = False,
-                    num_beams: int = 1,
-                    decoder_input_ids: torch.LongTensor = None,
-                    device: str = None,
-                    debug: bool = False):
-    all_texts, all_seqs, all_model_times, all_process_times, all_probs = [], [], [], [], []
-    decoder_input_str = tokenizer.decode(decoder_input_ids[0],
-                                         skip_special_tokens = True) if decoder_input_ids is not None else ''
-    decoder_input_str_length = len(decoder_input_str)
-    for model in models:
-        result = generate(text,
-                          model,
-                          tokenizer,
-                          max_length,
-                          return_time,
-                          True,
-                          num_beams = num_beams,
-                          decoder_input_ids = decoder_input_ids,
-                          device = device,
-                          skip_assertion = True)#, flash_attention=False)
-        text_, seq, probs = result['texts'][0], result['sequences'][0], result['probs'][0]
-        assert text_.startswith(decoder_input_str)
-        all_texts.append(text_[decoder_input_str_length : ])
-        all_seqs.append(seq)
-        all_probs.append(probs)
-        if return_each_result and return_time:
-            all_model_times.append(result['model_time'])
-            all_process_times.append(result['process_time'])
-    
-    if merge_type in ('MV', 'MVwCL'):
-        result_ = merge_algorithm1(
-            all_texts,
-            probs = classifier_probs,
-            return_time = return_time,
-            debug = debug
-        )
-        text = result_['seq']
-    elif merge_type in ('MVT', 'MVTwCL'):
-        result_ = merge_algorithm2(
-            [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
-            probs = classifier_probs,
-            return_time = return_time,
-            debug = debug
-        )
-        text = tokenizer.decode(tokenizer.convert_tokens_to_ids(result_['seq']),
-                                skip_special_tokens = True)
-    elif merge_type in ('TPM', 'TP*CLM'):
-        result_ = merge_algorithm3(
-            [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
-            all_probs,
-            probs = classifier_probs,
-            return_time = return_time,
-            debug = debug
-        )
-        text = tokenizer.decode(tokenizer.convert_tokens_to_ids(result_['seq']),
-                                skip_special_tokens = True)
-    elif merge_type in ('TPaM', 'TPwaCLM'):
-        result_ = merge_algorithm4(
-            [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
-            all_probs,
-            probs = classifier_probs,
-            return_time = return_time,
-            debug = debug
-        )
-        text = tokenizer.decode(tokenizer.convert_tokens_to_ids(result_['seq']),
-                                skip_special_tokens = True)
+
+def _prepare_for_merge(model_ids: list[str],
+                       max_length: int,
+                       device_id: str) -> tuple: #models, tokenizer, device
+    device = device_id_to_device(device_id = device_id)
+
+    max_length_list = []
+
+    #load models and tokenizers
+    models, tokenizers, tokenizer_dict = [], [], dict()
+    for model_id in model_ids:
+        model, tokenizer = load_model(model_id = model_id,
+                                      tokenizer_dict = tokenizer_dict)
+        models.append(model)
+        tokenizers.append(tokenizer)
+
+    if max_length != -1:
+        assert all(max_length <= t.model_max_length for t in tokenizer_dict.values())
+    else:
+        max_length_list.extend([t.model_max_length for t in tokenizer_dict.values()])
+        max_length = min(max_length_list)
         
-    result = {
-        'text': text,
-    }
-    if return_time:
-        result['merge_time'] = result_['time']
-    if return_each_result:
-        result['each_text'] = all_texts
-        result['each_seq'] = all_seqs
-        result['each_probs'] = all_probs
-        if return_time:
-            result['each_model_time'] = all_model_times
-            result['each_process_time'] = all_process_times
+    assert len(tokenizer_dict) == 1
+    tokenizer = list(tokenizer_dict.values())[0]
 
-    return result
+    #initialize
+    generate_merge(text = ' ',
+                   merge_type = 'MV',
+                   models = models,
+                   tokenizer = tokenizer,
+                   max_length = 2,
+                   device = device)
+    
+    return models, tokenizer, device
 
 
-def merge_generate(text: str,
+
+def generate_merge(text: str,
+                   merge_type: str,
                    models: list | tuple,
                    tokenizer,
-                   merge_type: str,
-                   classifier_probs = None,
-                   model_cut_with_threshold: float = None,
-                   one_model_at_least: bool = False,
-                   max_length: int = 256,
-                   return_time: bool = False,
-                   return_each_result: bool = False,
-                   num_beams: int = 1,
+                   classifier = None,
+                   classifier_tokenizer = None,
+                   threshold: float = None,
+                   allow_no_conversion: bool = False,
                    decoder_input_ids: torch.LongTensor = None,
+                   max_length: int = 256,
+                   num_beams: int = 1,
                    device: str = None,
+                   return_probs: bool = False,
+                   return_time: bool = False,
                    skip_assertion: bool = False,
-                   debug: bool = False):
+                   debug: bool = False) -> dict:    
     start = perf_counter()
     if not skip_assertion:
         assert text is not None
+        assert merge_type in MERGE_TYPES
+        if merge_type in MERGE_TYPES_REQUIRE_CLASSIFIER:
+            assert classifier
         assert models and all(models)
         assert tokenizer
-        assert merge_type in ('MV', 'MVwCL', 'MVT', 'MVTwCL', 'TPM', 'TP*CLM', 'TPaM', 'TPwaCLM', 'CLM')
-        if merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM'):
-            assert classifier_probs is not None and classifier_probs.shape == (len(models), )
-        assert model_cut_with_threshold is None or 0 <= model_cut_with_threshold <= 1
+        assert decoder_input_ids is None or (decoder_input_ids.ndim == 2 and decoder_input_ids.shape[0] == 1)
         assert max_length and 0 < max_length <= tokenizer.model_max_length
+        if classifier:
+            assert classifier_tokenizer
+            assert threshold is not None and 0 <= threshold <= 1
+            assert max_length <= classifier_tokenizer.model_max_length
         assert num_beams and num_beams > 0
-        assert decoder_input_ids is None or (decoder_input_ids.dim() == 2 and decoder_input_ids.shape[0] == 1)
     
-    selected_indexes = list(range(len(models)))
-    if classifier_probs is not None and model_cut_with_threshold is not None:
-        selected_indexes = (classifier_probs >= model_cut_with_threshold).nonzero().squeeze(-1)
-        if not selected_indexes.shape[0]:
-            if one_model_at_least:
-                selected_indexes = torch.LongTensor([classifier_probs.argmax(-1).item()])
-            else:
-                decoder_input_str = tokenizer.decode(decoder_input_ids[0],
-                                                     skip_special_tokens = True) if decoder_input_ids is not None else ''
-                assert text.startswith(decoder_input_str)
-                result = {
-                    'text': text[len(decoder_input_str) : ],
-                    'selected_models': []
-                }
-                if return_each_result:
-                    result['each_text'] = []
-                    result['each_seq'] = []
-                    result['each_probs'] = []
-                    if return_time:
-                        result['each_model_time'] = []
-                        result['each_process_time'] = []
-                if return_time:
-                    result['merge_time'] = 0
-                    result['process_time'] = perf_counter() - start
-                return result
+    if classifier:
+        raise NotImplementedError
+    
+        if merge_type in MERGE_TYPES_BY_ALGORITHM[0] and len(used_indexes) >= 2:
+            pass
 
-        models = [models[i] for i in selected_indexes]
-        classifier_probs = classifier_probs[selected_indexes] - model_cut_with_threshold
-        selected_indexes = selected_indexes.numpy().tolist()
-    
-    if merge_type == 'CLM':
-        max_index = classifier_probs.argmax(-1).item()
-        selected_indexes = [selected_indexes[max_index]]
-        models = [models[max_index]]
-        classifier_probs = None
-    elif merge_type in ('MV', 'MVT', 'TPM', 'TPaM'):
+            merge_type = MERGE_TYPES_BY_ALGORITHM[1][0]
+    else:
+        classifier_probs, used_indexes = None, list(range(len(models)))
+
+    result = {
+        'used_indexes': used_indexes,
+    }
+
+    if merge_type not in MERGE_TYPES_REQUIRE_CLASSIFIER:
         classifier_probs = None
 
-    result = _merge_generate(text,
-                             models,
-                             tokenizer,
-                             merge_type if merge_type != 'CLM' else 'MV',
-                             classifier_probs,
-                             max_length,
-                             return_time,
-                             return_each_result,
-                             num_beams,
-                             decoder_input_ids,
-                             device,
-                             debug)
-    result['selected_models'] = selected_indexes
+    all_texts, all_seqs, all_beam_lengths, all_scores, all_probs, all_model_times, all_process_times = [], [], [], [], [], [], []
+    decoder_input_str = tokenizer.decode(decoder_input_ids[0],
+                                         skip_special_tokens = True) if decoder_input_ids is not None else ''
+    require_scores = merge_type in MERGE_TYPES_BY_ALGORITHM[4] + MERGE_TYPES_BY_ALGORITHM[5]
+    require_probs = merge_type in MERGE_TYPES_BY_ALGORITHM[2] + MERGE_TYPES_BY_ALGORITHM[3] or return_probs
+    for index in used_indexes:
+        result_ = generate(text = text,
+                           model = models[index],
+                           tokenizer = tokenizer,
+                           decoder_input_ids = decoder_input_ids,
+                           max_length = max_length,
+                           num_beams = num_beams,
+                           device = device,
+                           return_scores = require_scores,
+                           return_probs = require_probs,
+                           return_time = return_time,)
+                           #skip_assertion = True)
+
+        text_ = result_['texts'][0]
+        assert text_.startswith(decoder_input_str)
+        all_texts.append(text_)
+        all_seqs.append(result_['sequences'][0])
+        if num_beams != 1:
+            all_beam_lengths.append(result_['beam_length'][0])
+        if require_scores:
+            all_scores.append(result_['scores'][0])
+        if require_probs:
+            all_probs.append(result_['probs'][0])
+        if return_time:
+            all_model_times.append(result_['model_time'])
+            all_process_times.append(result_['process_time'])
+
+    if merge_type in MERGE_TYPES_BY_ALGORITHM[1]:
+        list_of_str = 'MVT' in merge_type
+        result_ = merge_algorithm1(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs] if list_of_str else all_texts,
+                                   classifier_probs = classifier_probs,
+                                   list_of_str = list_of_str,
+                                   debug = debug)
+        if list_of_str:
+            result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
+                                       skip_special_tokens = True)
+    elif merge_type in MERGE_TYPES_BY_ALGORITHM[2]:
+        result_ = merge_algorithm2(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
+                                   probs = all_probs,
+                                   geomean = 'TPg' in merge_type,
+                                   classifier_probs = classifier_probs,
+                                   debug = debug)
+        result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
+                                   skip_special_tokens = True)
+    elif merge_type in MERGE_TYPES_BY_ALGORITHM[3]:
+        result_ = merge_algorithm3(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
+                                   probs = all_probs,
+                                   geomean = 'TPg' in merge_type,
+                                   classifier_probs = classifier_probs,
+                                   debug = debug)
+        result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
+                                   skip_special_tokens = True)
+    elif merge_type in MERGE_TYPES_BY_ALGORITHM[4]:
+        result_ = merge_algorithm4(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
+                                   scores = all_scores,
+                                   debug = debug)
+        result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
+                                   skip_special_tokens = True)
+    elif merge_type in MERGE_TYPES_BY_ALGORITHM[5]:
+        result_ = merge_algorithm5(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
+                                   scores = all_scores,
+                                   classifier_probs = classifier_probs,
+                                   debug = debug)
+        result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
+                                   skip_special_tokens = True)
+        
+    result.update({
+        'text': result_,
+        'texts': all_texts,
+        'sequences': all_seqs,
+    })
+    if num_beams != 1:
+        result['beam_length'] = all_beam_lengths
+    if return_probs:
+        result['probs'] = all_probs
     if return_time:
-        if merge_type == 'CLM':
-            result['merge_time'] = 0
-        result['process_time'] = perf_counter() - start
+        result.update({
+            'model_time': all_model_times,
+            'process_time': all_process_times,
+            'all_process_time': perf_counter() - start,
+        })
+
     return result
+                         
 
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('--models', type=str, nargs='+', required=True)
-    parser.add_argument('--names', type=str, nargs='+', default=None)
-    parser.add_argument('merge_type', type=str, choices=['MV', 'MVwCL', 'MVT', 'MVTwCL', 'TPM', 'TP*CLM', 'TPaM', 'TPwaCLM', 'CLM'])
-    parser.add_argument('--classifier', type=str, default=None)
-    parser.add_argument('-A', action='store_true')
-    parser.add_argument('-B', action='store_true')
-    parser.add_argument('--threshold', type=float, default=None)
-    parser.add_argument('--one_model', action='store_true')
+    parser.add_argument('merge_type', type=str, choices=MERGE_TYPES)
+    parser.add_argument('model', type=str, nargs='+')
     parser.add_argument('--max_length', type=int, default=256)
+    parser.add_argument('--num_beams', type=int, default=1)
     parser.add_argument('--context', '-c', action='store_true')
-    parser.add_argument('--print_context', action='store_true')
     parser.add_argument('--device_id', type=int, default=None)
     #parser.add_argument('--fp16', action='store_true')
     #parser.add_argument('--bf16', action='store_true')
     #parser.add_argument('--tf32', action='store_true')
-    #parser.add_argument('--torch_compile', action='store_true')
     parser.add_argument('--time', '-t', action='store_true', help='print processing time')
-    parser.add_argument('--verbose', type=int, default=1)
-    parser.add_argument('--num_beams', type=int, default=1, help='need to satisfy num_beams >= topk')
     parser.add_argument('--debug', '-d', action='store_true')
+    parser.add_argument('--name', '-n', type=str, nargs='+', default=None)
+    parser.add_argument('--print_context', action='store_true')
+    parser.add_argument('--probs', '-p', action='store_true', help='print sequence & all tokens probabilities')
+    parser.add_argument('--verbose', default=1)
 
     args = parser.parse_args()
-    model_ids = args.models
-    names = args.names
     merge_type = args.merge_type
-    classifier_id = args.classifier
-    classifier_A = args.A
-    classifier_B = args.B
-    threshold = args.threshold
-    one_model = args.one_model
+    model_ids = args.model
     max_length = args.max_length
+    num_beams = args.num_beams
     context = args.context
-    print_context = args.print_context
     device_id = args.device_id
     #fp16 = args.fp16
     #bf16 = args.bf16
     #tf32 = args.tf32
-    #torch_compile = args.torch_compile
     return_time = args.time
-    verbose = args.verbose
-    num_beams = args.num_beams
     debug = args.debug
-    if names:
-        assert len(model_ids) == len(names)
-    else:
-        names = [f'Model{i + 1}' for i in range(len(model_ids))]
-    if merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM'):
-        assert classifier_id
-    if classifier_id:
-        assert sum([classifier_A, classifier_B]) == 1, 'one of "-A" and "-B" must be specified'
-    assert threshold is None or 0 <= threshold <= 1
-    assert max_length is not None and (max_length > 0 or max_length == -1)
+    names = args.name
+    print_context = args.print_context
+    return_probs = args.probs
+    verbose = args.verbose
+
+    length = len(model_ids)
+    assert max_length and (max_length > 0 or max_length == -1)
+    assert num_beams > 0
     assert device_id is None or device_id >= -1
-    assert num_beams and num_beams > 0
-    assert not (debug and not verbose)
     #assert sum([fp16, bf16]) <= 1
-
-    if device_id is None:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if names:
+        assert length == len(names)
     else:
-        device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
+        names = [f'Model{i + 1}' for i in range(length)]
+    assert not (debug and not verbose)
 
-    #if fp16:
-    #  to_type = torch.float16
-    #elif bf16:
-    #  to_type = torch.bfloat16
-    #elif tf32:
-    #  torch.backends.cuda.matmul.allow_tf32 = True
-    #  to_type = None
-    #else:
-    #  to_type = None
-
-    #tokenizer_dict, model_dict = dict(), dict()
-    #tokenizers, models = [], []
-    tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-    max_length_list = []
-    if max_length != -1:
-        assert max_length <= tokenizer.model_max_length
-    else:
-        max_length_list.append(tokenizer.model_max_length)
-
-    model_dict = dict()
-    models = []
-    for i, model_id in enumerate(model_ids):
-        if model_id not in model_dict:
-            #config = AutoConfig.from_pretrained(model_id).architectures[0]
-            #if config == 'T5ForConditionalGeneration':
-            #    if config not in tokenizer_dict:
-            #        tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-            #        tokenizer_dict[config] = tokenizer
-            #        if max_length != -1:
-            #            assert max_length <= tokenizer.model_max_length
-            #        else:
-            #            max_length_list.append(tokenizer.model_max_length)
-            #    tokenizers.append(tokenizer_dict[config])
-
-                model_dict[model_id] = T5ForConditionalGeneration.from_pretrained(model_id)
-            
-            #elif config in ('GPT2LMHeadModel', 'GPT2Model'):
-            #    raise ValueError('GPT2 not implemented')
-            
-            #else:
-            #    raise ValueError(f'model architecture invalid: {config}')
-        
-        models.append(model_dict[model_id])
-
-    if classifier_id:
-        classifier_tokenizer = BertJapaneseTokenizer.from_pretrained('tohoku-nlp/bert-base-japanese-v3')
-        if max_length != -1:
-            assert max_length <= classifier_tokenizer.model_max_length
-        else:
-            max_length_list.append(classifier_tokenizer.model_max_length)
-
-        classifier = BertForSequenceClassification.from_pretrained(classifier_id)
-    else:
-        classifier = None
-
-    if max_length == -1:
-        max_length = min(max_length_list)
+    models, tokenizer, device = _prepare_for_merge(model_ids = model_ids,
+                                                   max_length = max_length,
+                                                   device_id = device_id)
     
-    #initialize
-    if classifier:
-        classify(' ',
-                 classifier,
-                 classifier_tokenizer,
-                 classifier_B,
-                 device = device)
-    merge_generate(' ',
-                   models,
-                   tokenizer,
-                   'MV',
-                   max_length = 2,
-                   device = device)
-    
-    text, context_ids = None, None
     while True:
-        try:
-            if context:
-                if verbose:
-                    print('Input context>',
-                          end = '')
-                cont = input()
-                if cont.endswith('\r'):
-                    cont = cont[ : -1]
-            
-            if verbose:
-                print('Input hiragana>',
-                      end = '')
-            text = input()
-            if text.endswith('\r'):
-                text = text[ : -1]
-        except (KeyboardInterrupt, EOFError):
-            print()
+        result = _get_input(context = context,
+                            tokenizer = tokenizer,
+                            verbose = verbose)
+        if not result:
             break
+        text, cont, context_ids, start = result
         if not text:
             continue
 
-        start = perf_counter()
         try:
-            if context:
-                text = cont + text
-                context_ids = tokenizer(tokenizer.pad_token + cont,
-                                        return_tensors = 'pt').input_ids[ : , : -1]
-                cont = tokenizer.decode(context_ids[0],
-                                        skip_special_tokens = True)
-            classifier_probs = None
-        
-            if classifier and (threshold is not None or merge_type in ('MVwCL', 'MVTwCL', 'TP*CLM', 'TPwaCLM', 'CLM')):
-                result = classify(text,
-                                  classifier,
-                                  classifier_tokenizer,
-                                  classifier_B,
-                                  return_time,
-                                  device)
-                classifier_probs = result['scores']
-                if debug:
-                    print('[' + ' '.join(f'{score :.4f}' for score in classifier_probs) + ']')
-                if return_time:
-                    print(f'#classifier (generation, all process) time: {result["model_time"] :.3f}, {result["process_time"] :.3f}')
-
-            result = merge_generate(text,
-                                    models,
-                                    tokenizer,
-                                    merge_type,
-                                    classifier_probs,
-                                    threshold,
-                                    one_model,
-                                    max_length,
-                                    return_time,
-                                    return_time or verbose,
-                                    num_beams,
-                                    context_ids,
-                                    device,
+            result = generate_merge(text = text,
+                                    merge_type = merge_type,
+                                    models = models,
+                                    tokenizer = tokenizer,
+                                    classifier = None,
+                                    classifier_tokenizer = None,
+                                    threshold = None,
+                                    allow_no_conversion = None,
+                                    decoder_input_ids = context_ids,
+                                    max_length = max_length,
+                                    num_beams = num_beams,
+                                    device = device,
+                                    return_probs = return_probs,
+                                    return_time = return_time,
                                     debug = debug)
         except TypeError:
             print('[Error] invalid char found. Input again.',
@@ -424,36 +291,41 @@ if __name__ == '__main__':
             continue
 
         out_text = ''
-
+        text, texts = result['text'], result['texts']
+        if return_probs:
+            seqs, all_probs = result['sequences'], result['probs']
+            beam_lengths = result['beam_length'] if num_beams != 1 else [seq.shape[0] for seq in seqs]
+        if context and not print_context:
+            assert text.startswith(cont) and all(t.startswith(cont) for t in texts), '\n'.join(texts + [text])
+            length_context = len(cont)
+            text, texts = text[length_context : ], [t[length_context : ] for t in texts]
         if verbose:
-            selected_indexes = result['selected_models']
-            if not selected_indexes:
-                out_text += '#No models are selected\n'
+            used_indexes = result['used_indexes']
+            if not used_indexes:
+                out_text += '#No models are used\n'
             else:
-                models_ = [models[i] for i in selected_indexes]
-                names_ = [names[i] for i in selected_indexes]
-                names_, _, max_count = str_with_space(names_)
-                for model, name, text_, seq, probs in zip(models_, names_, result['each_text'], result['each_seq'], result['each_probs']):
-                    if context and print_context:
-                        text_ = cont + text_
+                names_ = [names[index] for index in used_indexes]
+                names_, _, max_count = str_with_space(*names_)
+                for index, name, text_ in zip(used_indexes, names_, texts):
                     out_text += f'#{name}: {text_}\n'
 
-                    if debug:
-                        tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
-                        out_text += f'#{" " * (max_count + 2)}{" ".join(f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))}\n'
+                    if return_probs:
+                        seq, beam_length, probs = seqs[index], beam_lengths[index], all_probs[index]
+                        seq_prob = torch.prod(probs)
+                        gmean = seq_prob ** (1 / probs.shape[0])
 
-        text = result['text']
-        if context and print_context:
-            text = cont + text
-        if verbose:
+                        seq = seq[ : beam_length]
+                        assert len(seq) == len(probs), f'{len(seq)}, {len(probs)}'
+                        tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
+                        out_text += f'#{" " * (max_count + 2)}probability:{seq_prob : .4f}(geometric mean:{gmean : .4f})|' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
+
             out_text += f'-> {text}\n'
         else:
             out_text += f'{text}\n'
 
         if return_time:
-            if result['each_model_time']:
-                out_text += f'#model (generation, process) time: {" ".join(f"({t1 :.3f}s, {t2 :.3f}s)" for t1, t2 in zip(result["each_model_time"], result["each_process_time"]))}\n'
-            out_text += f'#merge time: {result["merge_time"] :.3f}s, process time: {result["process_time"] :.3f}s\n'
+            out_text += f'#model (generation, process) time: {" ".join(f"({t1 :.3f}s, {t2 :.3f}s)" for t1, t2 in zip(result["model_time"], result["process_time"]))}\n'
+            out_text += f'#merge process time: {result["all_process_time"] :.3f}s\n'
             out_text += f'#all process time: {perf_counter() - start :.3f}s\n'
         print(out_text,
               end = '\n' if verbose else '')

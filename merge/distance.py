@@ -1,10 +1,15 @@
 def levenshtein_with_css(a,
                          b,
-                         sub_cost = 1,
-                         verbose: bool = False):
-    assert sub_cost is not None and sub_cost >= 0
+                         sub_cost: int = 1,
+                         skip_assertion: bool = False,
+                         debug: bool = False):
+    if not skip_assertion:
+        assert a is not None
+        assert b is not None
+        assert sub_cost and sub_cost > 0
+
     prev = [(j, []) for j in range(len(b) + 1)]
-    if verbose:
+    if debug:
         print(prev)
     for i in range(1, len(a) + 1):
         curr = [(i, prev[0][1])]
@@ -34,6 +39,6 @@ def levenshtein_with_css(a,
                 value, match = prev[j - 1][0] + sub_cost, prev[j - 1][1]
             curr.append((value, match))
         prev = curr
-        if verbose:
+        if debug:
             print(prev)
     return prev[-1][0], prev[-1][1] + [(len(a), len(b), 0)]

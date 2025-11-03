@@ -1,75 +1,128 @@
-import sys
-sys.path.append('..')
-from __init_var__ import *
+from argparse import ArgumentParser
+from _device import device_id_to_device
 from kana2kanji.learn import LMDataCollator
-from __learn__ import *
+from _learn import LMDataset
+import os
+from _path import get_paths
+import pickle
+from _str_with_space import str_with_space
+import torch
 from torch.utils.data import DataLoader
+from tqdm import tqdm
+from transformers import (
+    BertJapaneseTokenizer,
+    BertModel,
+)
 
 
-def classifier_initialize(model,
-                          tokenizer,
-                          device: str):
-    assert model
-    assert tokenizer
-    assert device
+
+def _create_dataloader(paths: list[str],
+                       tokenizer,
+                       #prob_cut: float,
+                       #prob_target: float,
+                       batch_size: int,
+                       verbose: bool | int = False) -> DataLoader:
+    print_paths, _, max_count = str_with_space(*paths)
     
-    model.eval().to(device)
-    input_ids = tokenizer(' ',
-                          return_tensors = 'pt').input_ids.to(device)
-    with torch.no_grad():
-        model(input_ids)
+    inputs, labels = [], []
+    for path, print_path in zip(paths, print_paths):
+        if verbose:
+            print(f'\rloading: {print_path}',
+                  end = '')
+        with open(path, 'rb') as f:
+            data = pickle.load(f)
+
+        if False: #prob_cut or prob_target:
+            assert isinstance(data['input'][0], list)
+            labels += data['target'].values.tolist()
+        else:
+            data = data.drop(columns = 'target')
+            if isinstance(data['input'][0], list):
+                data = data.map(lambda x: ''.join(x))
+        inputs += data['input'].values.tolist()
+        del data
+    data = LMDataset(inputs = inputs,
+                     labels = labels,
+                     no_labels = not labels)
+    del inputs, labels
+    print(f'{"\r" + " " * (9 + max_count) + "\n" if verbose else ""}{len(data)}')
+
+    return DataLoader(data,
+                      shuffle = False,
+                      batch_size = batch_size,
+                      collate_fn = LMCLDataCollator(tokenizer = tokenizer,))
+                                                    #prob_cut = prob_cut,
+                                                    #prob_target = prob_target,
+                                                    #rng = ))
+
+
+
+def _infer_and_get_vectors(encoding,
+                           model,
+                           device: str) -> list[torch.Tensor]:
+    encoding = {k: v.to(device) for k, v in encoding.items()}
+    output = model(**encoding)
+
+    vectors = []
+    for attention_mask, last_hidden_state in zip(encoding['attention_mask'], output.last_hidden_state):
+        token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
+        vectors.append(token_emb)
+    return vectors
+
 
 
 class LMCLDataCollator(LMDataCollator):
     def __call__(self,
-                 examples):
+                 examples):        
         prob_cut, prob_target, rng = self.prob_cut, self.prob_target, self.rng
+
+        length = len(examples)
         if prob_cut or prob_target:
             if prob_cut:
                 flg_cut = torch.multinomial(self.p_cut,
-                                            len(examples),
+                                            length,
                                             replacement = True,
                                             generator = rng)
             if prob_target:
                 flg_target = torch.multinomial(self.p_target,
-                                               len(examples),
+                                               length,
                                                replacement = True,
                                                generator = rng)
             
         inputs = []
         for i, x in enumerate(examples):
-            input_ids, target = x['input_ids'], x.get('label', '')
+            input_ids, label = x['input_ids'], x.get('label', '')
             if prob_cut:
                 cut = flg_cut[i]
                 if cut == 1 or cut == 3:
                     index = torch.randint(1,
-                                          len(target) + 1,
+                                          len(label) + 1,
                                           (1, ),
                                           generator = rng)
-                    input_ids, target = input_ids[ : index], target[ : index]
+                    input_ids, label = input_ids[ : index], label[ : index]
                 if cut == 2 or cut == 3:
-                    index = torch.randint(len(target),
+                    index = torch.randint(len(label),
                                           (1, ),
                                           generator = rng)
-                    input_ids, target = input_ids[index : ], target[index : ]
+                    input_ids, label = input_ids[index : ], label[index : ]
                 
             if prob_target:
                 raise NotImplementedError
-                flg = flg_target[i]
-                begin, end = 0, len(target)
-                if flg == 1 or flg == 3:
+                target = flg_target[i]
+                begin, end = 0, len(label)
+                if target == 1 or target == 3:
                     begin = torch.randint(end,
                                           (1, ),
                                           generator = rng)
-                if flg == 2 or flg == 3:
+                if target == 2 or target == 3:
                     end = torch.randint(begin + 1,
                                         end + 1,
                                         (1, ),
                                         generator = rng)
-                input_ids = target[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + target[end : ]
-                target = target[begin : end]
+                input_ids = label[ : begin] + ['<extra_id_0>'] + input_ids[begin : end] + ['<extra_id_1>'] + label[end : ]
+                label = label[begin : end]
             
-            if isinstance(target, list):
+            if isinstance(input_ids, list):
                 input_ids = ''.join(input_ids)
             inputs.append(input_ids)
 
@@ -79,131 +132,114 @@ class LMCLDataCollator(LMDataCollator):
         return ret
     
 
-if __name__ == '__main__':
-    parser = ArgumentParser()
-    parser.add_argument('df', nargs='+', type=str)
-    parser.add_argument('--model', type=str, default='tohoku-nlp/bert-base-japanese-v3')
-    parser.add_argument('--batch_size', '-b', type=int, default=1)
-    parser.add_argument('--device_id', type=int, default=None)
-    #parser.add_argument('--torch_compile', action='store_true')
-    parser.add_argument('--local_only', action='store_true')
-    parser.add_argument('--max_length', type=int, default=256)
-    #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut for simultaneous convert learning')
-    #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
-    parser.add_argument('--savedir_name', '-s', required=True, type=str)
-    parser.add_argument('--save_contain', nargs='+', type=str, default=['mean_vector', 'covariance'])
 
-    args = parser.parse_args()
-    train_df = args.df
-    modelname = args.model
-    batch_size = args.batch_size
-    device_id = args.device_id
-    #torch_compile = args.torch_compile
-    local_only = bool(args.local_only)
-    max_length = args.max_length
-    #prob_cut = args.prob_cut
-    #prob_target = args.prob_target
-    savedir_name = args.savedir_name
-    save_contain = args.save_contain
+def load_classifier(model_id: str,
+                    local_files_only: bool = False) -> tuple:
+    assert model_id
 
-    assert batch_size > 0
-    assert device_id is None or device_id >= -1
-    assert max_length > 0 or max_length == -1
-    #assert prob_cut is not None and 0 <= prob_cut <= 1
-    #assert prob_target is not None and 0 <= prob_target <= 1
-    assert savedir_name and savedir_name.endswith('.pt')
-    assert set(save_contain) <= {'vectors', 'mean_vector', 'covariance'} and len(save_contain) == len(set(save_contain))
-    if device_id is not None:
-        device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
+    if model_id in ('tohoku-nlp/bert-base-japanese-v3', 'tohoku-nlp/bert-base-japanese-char-v3'):
+        tokenizer = BertJapaneseTokenizer.from_pretrained(model_id,
+                                                          local_files_only = local_files_only)
+        model = BertModel.from_pretrained(model_id,
+                                          local_files_only = local_files_only)
     else:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        raise NotImplementedError(f'Not implemented model: {model_id}')
+    
+    return model, tokenizer
+
+
+
+def _prepare_for_classify(df: list[str],
+                          model_id: str,
+                          device_id: str,
+                          local_only: bool) -> tuple:
+    device = device_id_to_device(device_id)
     
     #get file path
-    train_dfs = []
-    for df in train_df:
-        new = glob_with_sorted_num(df)
-        assert new, f'No file found for train: {df}'
-        train_dfs += new
-    assert len(train_dfs) == len(set(train_dfs)), 'duplicate train file found'
-    print(train_dfs)
+    paths = get_paths(*df)
+    print(paths)
 
     #load model
-    if modelname == 'tohoku-nlp/bert-base-japanese-v3':
-        tokenizer = BertJapaneseTokenizer.from_pretrained(modelname,
-                                                          local_files_only = local_only)
-        model = BertModel.from_pretrained(modelname,
-                                          local_files_only = local_only)
-    elif modelname == 'bert-base-japanese-char-v3':
-        tokenizer = BertJapaneseTokenizer.from_pretrained(modelname,
-                                                          local_files_only = local_only)
-        model = BertModel.from_pretrained(modelname,
-                                          local_files_only = local_only)
-    else:
-        raise NotImplementedError(f'Not implemented model: {modelname}')
+    model, tokenizer = load_classifier(model_id = model_id,
+                                       local_files_only = local_only)
+    model.eval().to(device)
     
-    if max_length != -1:
-        assert max_length <= tokenizer.model_max_length
-    else:
-        #max_length_list.append(tokenizer.model_max_length)
-        max_length = tokenizer.model_max_length
-
-    #create vectors
-    #torch.compile
-    classifier_initialize(model, tokenizer, device)
+    return paths, model, tokenizer, device
     
-    print_dfs, _, max_count = str_with_space(train_dfs)
+
+
+VECTOR_ELEMENTS = ['vectors', 'mean_vector']
     
-    inputs, targets = [], []
-    for df, print_df in zip(train_dfs, print_dfs):
-        print(f'\rloading: {print_df}',
-              end = '')
-        with open(df, 'rb') as f:
-            data = pickle.load(f)
-        if False: #prob_cut or prob_target:
-            assert isinstance(data['target'][0], list)
-            targets += data['target'].values.tolist()
-        else:
-            data = data.drop(columns = 'target')
-            if isinstance(data['input'][0], list):
-                data = data.map(lambda x: ''.join(x))
-        inputs += data['input'].values.tolist()
-        del data    
-    data = LMDataset(inputs, targets, not targets)
-    del inputs, targets
-    print(f'\r{" " * (9 + max_count)}\n{len(data)}')
+    
 
-    dataloader = DataLoader(data,
-                            shuffle = False,
-                            batch_size = batch_size,
-                            collate_fn = LMCLDataCollator(tokenizer,))
-                                                          #prob_cut,
-                                                          #prob_target,
-                                                          #rng))
+if __name__ == '__main__':
+    parser = ArgumentParser()
+    parser.add_argument('path', type=str)
+    parser.add_argument('df', nargs='+', type=str)
+    parser.add_argument('--model', '-m', type=str, default='tohoku-nlp/bert-base-japanese-v3')
+    #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut to learn simultaneous convertion.')
+    #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
+    parser.add_argument('--batch_size', '-b', type=int, default=1)
+    parser.add_argument('--device_id', type=int, default=None)
+    parser.add_argument('--local_only', action='store_true')
+    parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
+    parser.add_argument('--contain', '-c', nargs='+', type=str, choice=VECTOR_ELEMENTS, default=['mean_vector'])
 
+    args = parser.parse_args()
+    savepath = args.path
+    df = args.df
+    model_id = args.model
+    #prob_cut = args.prob_cut
+    #prob_target = args.prob_target
+    batch_size = args.batch_size
+    device_id = args.device_id
+    local_only = bool(args.local_only)
+    random_seed = args.random_seed
+    contain = args.contain
+
+    assert savepath.endswith('.pt')
+    #assert 0 <= prob_cut <= 1
+    #assert 0 <= prob_target <= 1
+    assert batch_size > 0
+    assert device_id is None or device_id >= -1
+    assert random_seed is None or random_seed >= 0
+    assert len(contain) == len(set(contain)), f'Duplicate "contain" elements found. Check args and try again: {contain}'
+
+    #load model and tokenizer, and create dataloader
+    paths, model, tokenizer, device = _prepare_for_classify(df = df,
+                                                            model_id = model_id,
+                                                            device_id = device_id,
+                                                            local_only = local_only)
+    dataloader = _create_dataloader(paths = paths,
+                                    tokenizer = tokenizer,
+                                    #prob_cut = prob_cut,
+                                    #prob_target = prob_target,
+                                    batch_size = batch_size,
+                                    verbose = True)
+
+    #create vectors loop
     vectors = []
     with torch.no_grad():
         for encoding in tqdm(dataloader):
-            encoding = {k: v.to(device) for k, v in encoding.items()}
-            output = model(**encoding)
+            new_vectors = _infer_and_get_vectors(encoding = encoding,
+                                                 model = model,
+                                                 device = device)
+            vectors.extend(new_vectors)
 
-            for attention_mask, last_hidden_state in zip(encoding['attention_mask'], output.last_hidden_state):
-                token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
-                vectors.append(token_emb)
-        
+    #save vectors        
     vectors = torch.stack(vectors)
 
-    save_dict = dict()
-    if 'vectors' in save_contain:
+    save_dict = {
+        'model_id': model_id,
+    }
+    if 'vectors' in contain:
         save_dict['vectors'] = vectors
-    if 'mean_vector' in save_contain:
+    if 'mean_vector' in contain:
         mean_vector = vectors.mean(0)
         save_dict['mean_vector'] = mean_vector
-    if 'covariance' in save_contain:
-        covariance = vectors.T.cov()
-        save_dict['covariance'] = covariance
 
-    savedir = os.path.dirname(savedir_name)
+    savedir = os.path.dirname(savepath)
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):
         os.makedirs(savedir,
                     exist_ok = True)
-    torch.save(save_dict, savedir_name)
+    torch.save(save_dict, savepath)

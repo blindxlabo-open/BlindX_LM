@@ -1,53 +1,60 @@
-from create import *
+from argparse import ArgumentParser
+from .create import (
+    concat_df,
+    create_df,
+)
+import os
+from _path import get_paths
+import pickle
+
 
 
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('dir_name', type=str)
     parser.add_argument('sample_num', type=int)
-    parser.add_argument('--savename', type=str, default=None, help='required when except_str specified')
-    parser.add_argument('--random_seed', type=int, default=None)
     parser.add_argument('--max_length', type=int, default=None)
-    parser.add_argument('--only_inputtable', action='store_true')
-    parser.add_argument('--no_space', action='store_true')
-    parser.add_argument('--except_str', nargs='+', type=str, default=[])
     #prob_cut?
     #prob_target?
+    parser.add_argument('--except_str', nargs='+', type=str, default=[])
+    parser.add_argument('--no_space', action='store_true')
+    parser.add_argument('--only_inputtable', action='store_true')
+    parser.add_argument('--savefile', type=str, default=None, help='required when except_str specified')
+    parser.add_argument('--random_seed', type=int, default=None)
 
     args = parser.parse_args()
     dir_name = args.dir_name
     sample_num = args.sample_num
-    savename = args.savename
-    random_seed = args.random_seed
     max_length = args.max_length
-    only_inputtable = args.only_inputtable
-    no_space = args.no_space
     except_str = args.except_str
+    no_space = args.no_space
+    only_inputtable = args.only_inputtable
+    savefile = args.savefile
+    random_seed = args.random_seed
 
     inputtable = set('1234567890-^qwertyuiop@[asdfghjkl;:]zxcvbnm,./\\ !"#$%&\'()=~|QWERTYUIOP`{ASDFGHJKL+*}ZXCVBNM<>?_１２３４５６７８９０ー＾￥ｑｗｒちゅいおｐ＠「あｓｄｆｇｈｊｋｌ；：」ｚｘｃｖｂｎｍ、。・￥　！”＃＄％＆’（）＝～｜ＱＷＥＲＴＹＵＩＯＰ‘｛ＡＳＤＦＧＨＪＫＬ＋＊｝ＺＸＣＶＢＮＭ＜＞？＿とらほがゐざゆこひそおへめるなよじけっあくのゑろぶしぎぜょかぴばげびんれぷぽにゅやぼてりぇづぢゔぃうをもごさぐぁねずぬいゕむゎすゖぉぱつたどゃちふみはべぅまだせわえきぺぞで')
     
     assert sample_num > 0
-    if except_str:
-        assert savename
-    if savename:
-        name = os.path.basename(dir_name)
-        assert savename.startswith(name) and savename.endswith('.xlsx')
-        savename = savename[len(name) : ]
-    assert random_seed is None or random_seed >= 0
     assert max_length is None or max_length > 0
+    if except_str:
+        assert savefile
+    if savefile:
+        name = os.path.basename(dir_name)
+        assert savefile.startswith(name) and savefile.endswith('.xlsx'), f'savefile needs to match with a format: {name}*.xlsx'
+        savefile = savefile[len(name) : ]
+    assert random_seed is None or random_seed >= 0
 
-    files = glob_with_sorted_num(dir_name)
-    assert files, f'No files found. Check dir_name and try again: {dir_name}'
+    paths = get_paths(dir_name)
 
     data = create_df()
-    for df in files:
-        with open(df, 'rb') as f:
+    for path in paths:
+        with open(path, 'rb') as f:
             new = pickle.load(f)
+
         if isinstance(new['target'][0], list):
             new = new.map(lambda x: ''.join(x))
-        data = pd.concat((data, new),
-                         axis = 0,
-                         ignore_index = True)
+        data = concat_df(df1 = data,
+                         df2 = new)
         
     data['only_inputtable'] = data['input'].map(lambda x: set(x) <= inputtable)
     if only_inputtable:
@@ -68,11 +75,11 @@ if __name__ == '__main__':
                        random_state = random_seed)
     print(data.head())
 
-    if savename is not None:
-        savepath = f'{dir_name}{savename}'
+    if savefile:
+        path = f'{dir_name}{savefile}'
     else:
-        savepath = f'{dir_name}_sample{sample_num}{"oi" if only_inputtable else ""}{"ns" if no_space else ""}{f"l{max_length}" if max_length else ""}.xlsx'
+        path = f'{dir_name}_sample{sample_num}{"oi" if only_inputtable else ""}{"ns" if no_space else ""}{f"l{max_length}" if max_length else ""}.xlsx'
         
-    data.to_excel(savepath,
+    data.to_excel(path,
                   sheet_name = 'row',
                   index = False)

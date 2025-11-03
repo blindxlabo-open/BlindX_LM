@@ -1,35 +1,46 @@
+from argparse import ArgumentParser
+from _device import device_id_to_device
+from ._model import load_model
 import sys
-sys.path.append('..')
-from __demo__ import *
-from __init_var__ import *
+from time import perf_counter
+import torch
+from torch.nn import functional as F
+
 
 
 def generate(text: str,
              model,
              tokenizer,
-             max_length: int = 256,
-             return_time: bool = False,
-             return_prob: bool = False,
-             topk: int = 1,
-             num_beams: int = 1,
              decoder_input_ids: torch.LongTensor = None,
+             max_length: int = 256,
+             num_beams: int = 1,
+             topk: int = 1,
              device: str = None,
-             skip_assertion: bool = False):
+             return_logits: bool = False,
+             return_scores: bool = False,
+             return_probs: bool = False,
+             return_time: bool = False,
+             skip_assertion: bool = False) -> dict:
     start = perf_counter()
     if not skip_assertion:
         assert text is not None
         assert model
         assert tokenizer
+        assert decoder_input_ids is None or (decoder_input_ids.ndim == 2 and decoder_input_ids.shape[0] == 1)
         assert max_length and 0 < max_length <= tokenizer.model_max_length
-        assert topk and topk > 0
-        assert num_beams and num_beams >= topk
-        assert decoder_input_ids is None or (decoder_input_ids.dim() == 2 and decoder_input_ids.shape[0] == 1)
+        assert num_beams and num_beams > 0
+        assert topk and 0 < topk <= num_beams
     
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    model.eval().to(device)
+    require_scores = return_scores or return_probs
+    require_logits = return_logits or require_scores
+
     input_ids = tokenizer(text,
                           return_tensors = 'pt').input_ids.to(device)
+    model.eval().to(device)
+    
+    result = dict()
 
     start2 = perf_counter()
     with torch.no_grad():
@@ -41,35 +52,42 @@ def generate(text: str,
                                 early_stopping = num_beams != 1,
                                 num_beams = num_beams,
                                 num_return_sequences = topk,
-                                decoder_input_ids = decoder_input_ids.to(device) if decoder_input_ids is not None else None
-                               )
-    end2 = perf_counter()
+                                decoder_input_ids = decoder_input_ids.to(device) if decoder_input_ids is not None else None)
+    if return_time:
+        result['model_time'] = perf_counter() - start2
 
-    decoder_input_length = decoder_input_ids.shape[1] if decoder_input_ids is not None else 1
     sequences = output.sequences.to('cpu')
-    logits = torch.stack(output.logits).to('cpu')
-    result = {
-        'texts': tokenizer.batch_decode(torch.where(sequences >= tokenizer.total_vocab_size,
-                                                    tokenizer.unk_token_id,
-                                                    sequences),
-                                        skip_special_tokens = True),
-        'logits': logits
-    }
+    result['texts'] = tokenizer.batch_decode(torch.where(sequences >= tokenizer.total_vocab_size,
+                                                         tokenizer.unk_token_id,
+                                                         sequences),
+                                             skip_special_tokens = True)
+    
+    decoder_input_length = decoder_input_ids.shape[1] if decoder_input_ids is not None else 1
     sequences = sequences[ : , decoder_input_length : ]
     result['sequences'] = sequences
-
+    
+    if require_logits:
+        logits = torch.stack(output.logits).to('cpu')
     if num_beams == 1:
-        if return_prob:
-            probs = F.softmax(logits[ : , 0],
-                              -1)
-            probs = probs[range(probs.shape[0]), sequences[0]]
-            result['probs'] = [probs]
+        if require_logits:
+            logits = logits.squeeze(1)
+            if return_logits:
+                result['logits'] = [logits]
+
+            if require_scores:
+                scores = F.softmax(logits, -1)
+                if return_scores:
+                    result['scores'] = [scores]
+
+                if return_probs:
+                    probs = scores[range(scores.shape[0]), sequences[0]]
+                    result['probs'] = [probs]
     else:
         beam_indices = output.beam_indices.to('cpu')
         result['beam_indices'] = beam_indices
 
         beam_length = []
-        token_probs, all_probs = F.softmax(logits, -1), []
+        all_logits, all_scores, all_probs = [], [], []
         for i, indices in enumerate(beam_indices.numpy()):
             try:
                 index = indices.tolist().index(-1)
@@ -77,89 +95,131 @@ def generate(text: str,
                 index = indices.shape[0]
             beam_length.append(index)
 
-            if return_prob:
-                probs = token_probs[range(index), indices[ : index], sequences[i, : index]]
-                all_probs.append(probs)
+            if require_logits:
+                logit = logits[range(index), indices[ : index]]
+                if return_logits:
+                    all_logits.append(logit)
+
+                if require_scores:
+                    scores = F.softmax(logit, -1)
+                    if return_scores:
+                        all_scores.append(scores)
+
+                    if return_probs:
+                        probs = scores[range(scores.shape[0]), sequences[i, : index]]
+                        all_probs.append(probs)
         result['beam_length'] = beam_length
 
-        if return_prob:
+        if return_logits:
+            result['logits'] = all_logits
+        if return_scores:
+            result['scores'] = all_scores
+        if return_probs:
             result['probs'] = all_probs
 
-        result['sequences_scores'] = torch.exp(output.sequences_scores).to('cpu')
+        result['sequences_scores'] = torch.exp(output.sequences_scores.to('cpu'))
 
     if return_time:
-        result['model_time'] = end2 - start2
         result['process_time'] = perf_counter() - start
 
     return result
+
+
+
+def _get_input(context: bool,
+               tokenizer,
+               verbose: bool) -> tuple[str, str, torch.LongTensor, float]: #text, cont, context_ids, start
+    cont, context_ids = None, None
+    try:
+        if context:
+            if verbose:
+                print('Input context>',
+                      end = '')
+            cont = input()
+            if cont.endswith('\r'):
+                cont = cont[ : -1]
+
+        if verbose:
+            print('Input hiragana>',
+                  end = '')
+        text = input()
+        start = perf_counter()
+        if text.endswith('\r'):
+            text = text[ : -1]
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return None
+    if not text:
+        return None, None, None, None
+
+    if context:
+        text = cont + text
+        try:
+            context_ids = tokenizer(tokenizer.pad_token + cont,
+                                    return_tensors = 'pt').input_ids[ : , : -1]
+            cont = tokenizer.decode(context_ids[0],
+                                    skip_special_tokens = True)
+        except TypeError:
+            print('[Error] invalid char found. Input again.',
+                  file = sys.stderr)
+            return None, None, None, None
+    
+    return text, cont, context_ids, start
+
 
 
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('model', type=str)
     parser.add_argument('--max_length', type=int, default=256)
+    parser.add_argument('--num_beams', type=int, default=None, help='need to satisfy num_beams >= topk > 0')
+    parser.add_argument('--topk', type=int, default=None, help='need to satisfy num_beams >= topk > 0')
     parser.add_argument('--context', '-c', action='store_true')
-    parser.add_argument('--print_context', action='store_true')
+    parser.add_argument('--fixable', '-f', action='store_true', help='use commands to fix output and regenerate')
     parser.add_argument('--device_id', type=int, default=None)
     #parser.add_argument('--fp16', action='store_true')
     #parser.add_argument('--bf16', action='store_true')
     #parser.add_argument('--tf32', action='store_true')
-    #parser.add_argument('--torch_compile', action='store_true')
     parser.add_argument('--time', '-t', action='store_true', help='print processing time')
-    parser.add_argument('--prob', '-p', action='store_true', help='print sequence & all tokens probabilities')
+    parser.add_argument('--print_context', action='store_true')
+    parser.add_argument('--probs', '-p', action='store_true', help='print sequence & all tokens probabilities')
     parser.add_argument('--verbose', default=1)
-    parser.add_argument('--topk', type=int, default=1)
-    parser.add_argument('--num_beams', type=int, default=None, help='need to satisfy num_beams >= topk')
-    parser.add_argument('--fixable', '-f', action='store_true', help='use commands to fix output and regenerate')
 
     args = parser.parse_args()
     model_id = args.model
     max_length = args.max_length
+    num_beams = args.num_beams
+    topk = args.topk
     context = args.context
-    print_context = args.print_context
+    fixable = args.fixable
     device_id = args.device_id
     #fp16 = args.fp16
     #bf16 = args.bf16
     #tf32 = args.tf32
-    #torch_compile = args.torch_compile
     return_time = args.time
-    return_prob = args.prob
+    print_context = args.print_context
+    return_probs = args.probs
     verbose = args.verbose
-    topk = args.topk
-    num_beams = args.num_beams
-    fixable = args.fixable
-    assert max_length is not None and (max_length > 0 or max_length == -1)
+
+    assert max_length and (max_length > 0 or max_length == -1)
+    assert num_beams is None or num_beams > 0
+    assert topk is None or topk > 0
     assert device_id is None or device_id >= -1
-    assert topk and topk > 0
-    assert num_beams is None or num_beams >= topk
-    assert not (not verbose and fixable)
     #assert sum([fp16, bf16]) <= 1
-    if not num_beams:
+    assert not (not verbose and fixable)
+
+    if num_beams and topk:
+        assert topk <= num_beams
+    elif num_beams:
+        topk = num_beams
+    elif topk:
         num_beams = topk
-
-    if device_id is None:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
     else:
-        device = f'cuda:{device_id}' if device_id != -1 else 'cpu'
+        num_beams = topk = 1
 
-    #if fp16:
-    #  to_type = torch.float16
-    #elif bf16:
-    #  to_type = torch.bfloat16
-    #elif tf32:
-    #  torch.backends.cuda.matmul.allow_tf32 = True
-    #  to_type = None
-    #else:
-    #  to_type = None
+    device = device_id_to_device(device_id = device_id)
 
-    config = AutoConfig.from_pretrained(model_id).architectures[0]
-    if config == 'T5ForConditionalGeneration':
-        tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
-        model = T5ForConditionalGeneration.from_pretrained(model_id)
-    elif config in ('GPT2LMHeadModel', 'GPT2Model'):
-        raise ValueError('GPT2 not ready. if use zenzai, use demo_zenz.py instead.')
-    else:
-        raise ValueError(f'model architecture invalid: {config}')
+    model, tokenizer = load_model(model_id = model_id)
 
     if max_length == -1:
         max_length = tokenizer.model_max_length
@@ -177,50 +237,24 @@ if __name__ == '__main__':
 #q -> quit demo\n''')
     
     #initialize
-    generate(' ',
-             model,
-             tokenizer,
-             2,
+    generate(text = ' ',
+             model = model,
+             tokenizer = tokenizer,
+             max_length = 2,
              device = device)
     
-    text, context_ids, fixed_ids, all_cands, system_exit = None, None, None, None, False
+    text, fixed_ids, all_cands, all_probs, system_exit = None, None, None, None, False
     while not system_exit:
         if not text:
-            try:
-                if context:
-                    if verbose:
-                        print('Input context>',
-                              end = '')
-                    cont = input()
-                    if cont.endswith('\r'):
-                        cont = cont[ : -1]
-
-                if verbose:
-                    print('Input hiragana>',
-                          end = '')
-                text = input()
-                if text.endswith('\r'):
-                    text = text[ : -1]
-            except (KeyboardInterrupt, EOFError):
-                print()
+            result = _get_input(context = context,
+                                tokenizer = tokenizer,
+                                verbose = verbose)
+            if not result:
                 break
+            text, cont, context_ids, start = result
             if not text:
                 continue
 
-            if context:
-                text = cont + text
-                try:
-                    context_ids = tokenizer(tokenizer.pad_token + cont,
-                                            return_tensors = 'pt').input_ids[ : , : -1]
-                    cont = tokenizer.decode(context_ids[0],
-                                            skip_special_tokens = True)
-                except TypeError:
-                    print('[Error] invalid char found. Input again.',
-                          file = sys.stderr)
-                    text = None
-                    continue
-
-        start = perf_counter()
         decoder_input_ids = None
         if context_ids is not None and fixed_ids is not None:
             decoder_input_ids = torch.cat((context_ids, fixed_ids.unsqueeze(0)),
@@ -231,16 +265,18 @@ if __name__ == '__main__':
             decoder_input_ids = torch.cat((torch.LongTensor([tokenizer.pad_token_id]), fixed_ids),
                                           dim = 0).unsqueeze(0)
         try:
-            result = generate(text,
-                              model,
-                              tokenizer,
-                              max_length,
-                              return_time,
-                              return_prob,
-                              topk,
-                              num_beams,
-                              decoder_input_ids,
-                              device)#, flash_attention=False))
+            result = generate(text = text,
+                              model = model,
+                              tokenizer = tokenizer,
+                              decoder_input_ids = decoder_input_ids,
+                              max_length = max_length,
+                              num_beams = num_beams,
+                              topk = topk,
+                              device = device,
+                              return_logits = fixable and not return_probs,
+                              return_scores = fixable and return_probs,
+                              return_probs = return_probs,
+                              return_time = return_time)
         except TypeError:
             print('[Error] invalid char found. Input again.',
                   file = sys.stderr)
@@ -263,16 +299,16 @@ if __name__ == '__main__':
 
         sequences = result['sequences']
         beam_lengths = result['beam_length'] if num_beams != 1 else [sequences.shape[1]]
-        if return_prob:
-            all_probs = result['probs']
-            for i, (seq, length, probs) in enumerate(zip(sequences, beam_lengths, all_probs)):
-                seq_probs = torch.prod(probs)
-                gmean = seq_probs ** (1 / probs.shape[0])
+        if return_probs:
+            a_probs = result['probs']
+            for i, (seq, length, probs) in enumerate(zip(sequences, beam_lengths, a_probs)):
+                seq_prob = torch.prod(probs)
+                gmean = seq_prob ** (1 / probs.shape[0])
 
                 seq = seq[ : length]
                 assert len(seq) == len(probs), f'{len(seq)}, {len(probs)}'
                 tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
-                out_text += f'#{i} probability: {seq_probs :.4f}(geometric mean: {gmean :.4f})|' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
+                out_text += f'#{i} probability: {seq_prob :.4f}(geometric mean: {gmean :.4f})|' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
             
             #if 'sequences_scores' in result:  # EQUAL TO gmean = torch.prod(probs) ** (1 / len(probs)) = torch.log(probs).sum() / len(probs)
             #    out_text += f'#sequences_scores: ' + ' '.join((f"{prob :.4f}" for prob in result['sequences_scores'])) + '\n' 
@@ -293,11 +329,16 @@ if __name__ == '__main__':
         if fixed_ids is not None:
             optimum_sequence = torch.cat((fixed_ids, optimum_sequence),
                                          dim = 0)
-        cands = torch.argsort(result['logits'][range(optimum_length), result['beam_indices'][0, : optimum_length] if num_beams != 1 else 0],
-                              -1,
-                              descending = True)
-        all_cands = torch.cat((all_cands, cands),
-                              dim = 0) if all_cands is not None else cands
+        
+        new_cands = torch.argsort(result['scores' if return_probs else 'logits'][0],
+                                  -1,
+                                  descending = True)
+        all_cands = torch.cat((all_cands, new_cands),
+                              dim = 0) if all_cands is not None else new_cands
+        if return_probs:
+            new_probs = result['scores'][0]
+            all_probs = torch.cat((all_probs, new_probs),
+                                  dim = 0) if all_probs is not None else new_probs
         
         tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in optimum_sequence], tokenizer.convert_ids_to_tokens(optimum_sequence)))
         print('#Position ID: ' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens))))
@@ -307,6 +348,7 @@ if __name__ == '__main__':
                 command = input()
             except (KeyboardInterrupt, EOFError):
                 system_exit = True
+                print()
                 break
             
             if not command:
@@ -316,7 +358,7 @@ if __name__ == '__main__':
                 system_exit = True
                 break
             elif command[0] == 'e':
-                text, fixed_ids, all_cands = None, None, None
+                text, fixed_ids, all_cands, all_probs = None, None, None, None
                 break
             elif command[0] == 'c':
                 try:
@@ -327,8 +369,11 @@ if __name__ == '__main__':
                 except (ValueError, AssertionError):
                     continue
                 
-                alternatives = all_cands[index, : num]
-                tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in alternatives], tokenizer.convert_ids_to_tokens(alternatives)))
+                cands = all_cands[index, : num]
+                tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in cands], tokenizer.convert_ids_to_tokens(cands)))
+                if return_probs:
+                    probs = (f'({prob :.4f})' if prob >= 0.00005 else '' for prob in all_probs[index, cands])
+                    tokens = (f'{token}{prob}' for token, prob in zip(tokens, probs))
                 print('#' + '  '.join((f"{i}:{token}" for i, token in enumerate(tokens))))
             elif command[0] == 'r':
                 try:
@@ -340,6 +385,8 @@ if __name__ == '__main__':
                     continue
 
                 all_cands = all_cands[ : index + 1]
+                if return_probs:
+                    all_probs = all_probs[ : index + 1]
                 fixed_ids = torch.cat((optimum_sequence[ : index], torch.LongTensor([all_cands[index, num].item()])),
                                       dim = 0)
                 break
