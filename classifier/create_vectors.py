@@ -45,7 +45,9 @@ def _create_dataloader(paths: list[str],
                      labels = labels,
                      no_labels = not labels)
     del inputs, labels
-    print(f'{"\r" + " " * (9 + max_count) + "\n" if verbose else ""}{len(data)}')
+    if verbose:
+        print('\r' + ' ' * (9 + max_count))
+    print(len(data))
 
     return DataLoader(data,
                       shuffle = False,
