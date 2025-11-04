@@ -10,6 +10,10 @@ from tqdm import tqdm
 
 
 
+DEFAULT_MODEL_ID = 'tohoku-nlp/bert-base-japanese-v3'
+
+
+
 class SimilarityFunction:
     def __init__(self,
                  description: str = '') -> None:
@@ -80,7 +84,7 @@ if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('path', type=str)
     parser.add_argument('df', nargs='+', type=str)
-    parser.add_argument('--model', '-m', type=str, default='tohoku-nlp/bert-base-japanese-v3')
+    parser.add_argument('--model', '-m', type=str, default=DEFAULT_MODEL_ID)
     #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut to learn simultaneous convertion.')
     #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--batch_size', '-b', type=int, default=1)
@@ -114,8 +118,10 @@ if __name__ == '__main__':
                              map_location = 'cpu')
     model_id = vector_dict.get('model_id', None)
     if not model_id:
-        model_id = input('No "model_id" found in the vector file. Type it. > ').strip()
-    
+        model_id = input(f'No "model_id" found in the vector file. Type it. (default: {DEFAULT_MODEL_ID})\n> ').strip()
+        if not model_id:
+            model_id = DEFAULT_MODEL_ID
+
     methods = dict()
     if 'vectors' in eval_type:
         key = 'vectors'
