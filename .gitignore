@@ -5,5 +5,5 @@ create_data_mywork.ipynb
 model_list.xlsx
 /kana2kanji/output
 create_data_reazonspeech.py
-kana2kanji/output*.txt
+output_*.txt
 /classifier/output

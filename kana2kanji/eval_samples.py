@@ -128,7 +128,7 @@ if __name__ == "__main__":
             max_l = max(len(words), len(words_label))
             scores['1-WER'].append(1 - distance / max_l)
 
-        with open(f'{output_name}{f"_{i + 1}" if length != 1 else ""}.txt',
+        with open(f'{output_name}_{i + 1}.txt',
                   'w',
                   encoding = 'utf-8') as f:
             f.write(out_text)
@@ -138,7 +138,7 @@ if __name__ == "__main__":
             score = scores[key]
             out_text = ''.join(f'{s}\n' for s in score) + f'\n{np.average(score)}'
             print(out_text + '\n')
-            with open(f'{output_name}{f"_{i + 1}" if length != 1 else ""}_{key}.txt',
+            with open(f'{output_name}_{i + 1}_{key}.txt',
                       'w',
                       encoding = 'utf-8') as f:
                 f.write(out_text)
