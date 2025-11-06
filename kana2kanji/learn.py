@@ -6,9 +6,9 @@ from _learn import (
     _set_optimizer_lr,
 )
 from kana2kanji._model import (
+    load_tokenizer,
     load_model,
     T5ForConditionalGeneration,
-    T5Tokenizer,
 )
 import os
 from _path import get_paths
@@ -360,20 +360,18 @@ if __name__ == '__main__':
                 torch.manual_seed(random_seed)
             
             if init_model == 'sonoisa/t5-base-japanese-v1.1':
-                model = T5ForConditionalGeneration.from_pretrained(init_model,
-                                                                   local_files_only = local_only)
-                tokenizer = T5Tokenizer.from_pretrained(init_model,
-                                                        local_files_only = local_only)
+                model, tokenizer = load_model(model_id = init_model,
+                                              local_files_only = local_only)
             elif init_model == 't5-base':
                 model = T5ForConditionalGeneration(T5Config.from_pretrained('sonoisa/t5-base-japanese-v1.1',
                                                                             local_files_only = local_only))
-                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
-                                                        local_files_only = local_only)
+                tokenizer = load_tokenizer(tokenizer_id = 'sonoisa/t5-base-japanese-v1.1',
+                                           local_files_only = local_only)
             elif init_model == 't5-small':
                 model = T5ForConditionalGeneration(T5Config.from_pretrained('google-t5/t5-small',
                                                                             local_files_only = local_only))
-                tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1',
-                                                        local_files_only = local_only)
+                tokenizer = load_tokenizer(tokenizer_id = 'sonoisa/t5-base-japanese-v1.1',
+                                           local_files_only = local_only)
             else:
                 model, tokenizer = load_model(model_id = init_model,
                                               local_files_only = local_only)

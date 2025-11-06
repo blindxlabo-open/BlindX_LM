@@ -1,6 +1,6 @@
 from argparse import ArgumentParser
 from .create import concat_df
-from ._model import T5Tokenizer
+from ._model import load_tokenizer
 from multiprocessing import Pool
 import numpy as np
 import pandas as pd
@@ -47,19 +47,22 @@ class StatsProcess:
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('dir_name', type=str, nargs='+')
-    parser.add_argument('--num_workers', type=int, default=1)
+    parser.add_argument('--num_workers', '-n', type=int, default=1)
+    parser.add_argument('--local_only', action='store_true')
     parser.add_argument('--verbose', type=int, default=1)
 
     args = parser.parse_args()
     dir_name = args.dir_name
     num_workers = args.num_workers
+    local_only = args.local_only
     verbose = args.verbose
 
     assert num_workers > 0
 
     paths = get_paths(*dir_name)
 
-    tokenizer = T5Tokenizer.from_pretrained('sonoisa/t5-base-japanese-v1.1')
+    tokenizer = load_tokenizer(tokenizer_id = 'sonoisa/t5-base-japanese-v1.1',
+                               local_files_only = local_only)
     statsprocess = StatsProcess(tokenizer = tokenizer)
 
     data = pd.DataFrame({

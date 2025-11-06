@@ -20,46 +20,51 @@ def create_df(inputs: list = [],
 
 
 def _get_inputs_and_targets(indexes: torch.LongTensor | torch.IntTensor,
-                            inputs: list[list[str]],
-                            targets: list[list[str]],
-                            cuts: list[list[int]],
+                            inputs: list[list[str]] | list[list[list[str]]],
+                            targets: list[list[str]] | list[list[list[str]]],
+                            cuts: list[list[int]] | list[list[list[int]]],
                             max_length: int,
                             str_type: bool,
                             history_dict: set[tuple[str, str]],
                             verbose: bool) -> tuple[list[list[str]], list[list[str]]] | tuple[list[str], list[str]]: #inputs, targets    
     result_inputs, result_targets = [], []
+    is_list_str = isinstance(inputs[0][0], str)
     for i in tqdm(indexes,
                   disable = not verbose):
-        input, target, cut = inputs[i], targets[i], cuts[i]
-        cut = [-1] + cut + [len(input) - 1]
+        input_list, target_list, cut_list = inputs[i], targets[i], cuts[i]
+        if is_list_str:
+            input_list, target_list, cut_list = [input_list], [target_list], [cut_list]
+        
+        for input, target, cut in zip(input_list, target_list, cut_list):
+            cut = [-1] + cut + [len(input) - 1]
 
-        temp_input, temp_target = [], []
-        temp_input_length, temp_target_length = 0, 0
-        for c1, c2 in zip(cut[ : -1], cut[1 : ]):
-            temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1 : c2 + 1]
-            temp_i_length, temp_t_length = sum(len(x) for x in temp_i), sum(len(x) for x in temp_t)
-            if max_length and (temp_input_length + temp_i_length > max_length or temp_target_length + temp_t_length > max_length):
-                element = (''.join(temp_target), ''.join(temp_input))
-                if temp_input and temp_target and element not in history_dict:
-                    result_inputs.append(element[1] if str_type else temp_input)
-                    result_targets.append(element[0] if str_type else temp_target)
-                    history_dict.add(element)
+            temp_input, temp_target = [], []
+            temp_input_length, temp_target_length = 0, 0
+            for c1, c2 in zip(cut[ : -1], cut[1 : ]):
+                temp_i, temp_t = input[c1 + 1 : c2 + 1], target[c1 + 1 : c2 + 1]
+                temp_i_length, temp_t_length = sum(len(x) for x in temp_i), sum(len(x) for x in temp_t)
+                if max_length and (temp_input_length + temp_i_length > max_length or temp_target_length + temp_t_length > max_length):
+                    element = (''.join(temp_target), ''.join(temp_input))
+                    if temp_input and temp_target and element not in history_dict:
+                        result_inputs.append(element[1] if str_type else temp_input)
+                        result_targets.append(element[0] if str_type else temp_target)
+                        history_dict.add(element)
 
-                temp_input, temp_target = [], []
-                temp_input_length, temp_target_length = 0, 0
-                if temp_i_length > max_length or temp_t_length > max_length:
-                    continue
+                    temp_input, temp_target = [], []
+                    temp_input_length, temp_target_length = 0, 0
+                    if temp_i_length > max_length or temp_t_length > max_length:
+                        continue
 
-            temp_input += temp_i
-            temp_target += temp_t
-            temp_input_length += temp_i_length
-            temp_target_length += temp_t_length
+                temp_input += temp_i
+                temp_target += temp_t
+                temp_input_length += temp_i_length
+                temp_target_length += temp_t_length
 
-        element = (''.join(temp_target), ''.join(temp_input))
-        if temp_input and temp_target and element not in history_dict:
-            result_inputs.append(element[1] if str_type else temp_input)
-            result_targets.append(element[0] if str_type else temp_target)
-            history_dict.add(element)
+            element = (''.join(temp_target), ''.join(temp_input))
+            if temp_input and temp_target and element not in history_dict:
+                result_inputs.append(element[1] if str_type else temp_input)
+                result_targets.append(element[0] if str_type else temp_target)
+                history_dict.add(element)
 
     return result_inputs, result_targets
 

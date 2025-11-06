@@ -11,10 +11,7 @@ from merge.merge_algorithm import (
     merge_algorithm4,
     merge_algorithm5,
 )
-from ._model import (
-    load_model,
-    T5Tokenizer,
-)
+from ._model import load_model
 from _str_with_space import str_with_space
 import sys
 from time import perf_counter
