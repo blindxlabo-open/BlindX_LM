@@ -40,7 +40,7 @@ def load_model(model_id: str,
     if config == 'T5ForConditionalGeneration':
         model = T5ForConditionalGeneration.from_pretrained(model_id,
                                                            local_files_only = local_files_only)
-        tokenizer = load_tokenizer(tokenizer_id = model_id,
+        tokenizer = load_tokenizer(tokenizer_id = 'sonoisa/t5-base-japanese-v1.1',
                                    tokenizer_dict = tokenizer_dict,
                                    local_files_only = local_files_only if tokenizer_local_files_only is None else tokenizer_local_files_only)
     else:
