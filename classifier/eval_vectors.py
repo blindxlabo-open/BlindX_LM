@@ -132,7 +132,8 @@ if __name__ == '__main__':
         key = 'mean_vector'
         assert key in vector_dict, f'"{key}" not found in the vector file.'
         methods['mean_vector'] = Similarity_MeanVector(mean_vector = vector_dict[key],
-                                                       description = 'cos-similarity with mean vector')    
+                                                       description = 'cos-similarity with mean vector')
+    print(f'Methods which will be used: {eval_type}')
     
     #load model and tokenizer
     paths, model, tokenizer, device = _prepare_for_classify(df = df,

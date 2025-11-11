@@ -186,6 +186,7 @@ if __name__ == '__main__':
     parser.add_argument('--local_only', action='store_true')
     #parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
     parser.add_argument('--contain', '-c', nargs='+', type=str, choices=VECTOR_ELEMENTS, default=['mean_vector'])
+    parser.add_argument('--differencial', '-d', action='store_true')
 
     args = parser.parse_args()
     savepath = args.path
@@ -198,6 +199,7 @@ if __name__ == '__main__':
     local_only = bool(args.local_only)
     #random_seed = args.random_seed
     contain = args.contain
+    differencial = args.differencial
 
     assert savepath.endswith('.pt')
     #assert 0 <= prob_cut <= 1
@@ -207,38 +209,54 @@ if __name__ == '__main__':
     #assert random_seed is None or random_seed >= 0
     assert len(contain) == len(set(contain)), f'Duplicate "contain" elements found. Check args and try again: {contain}'
 
-    #load model and tokenizer, and create dataloader
-    paths, model, tokenizer, device = _prepare_for_classify(df = df,
-                                                            model_id = model_id,
-                                                            device_id = device_id,
-                                                            local_only = local_only)
-    dataloader = _create_dataloader(paths = paths,
-                                    tokenizer = tokenizer,
-                                    #prob_cut = prob_cut,
-                                    #prob_target = prob_target,
-                                    batch_size = batch_size,
-                                    verbose = True)
+    if differencial:
+        save_dict = torch.load(savepath,
+                               map_location = 'cpu')
+        required = [x for x in ['model_id'] + contain if x not in save_dict]
 
-    #create vectors loop
-    vectors = []
-    with torch.no_grad():
-        for encoding in tqdm(dataloader):
-            new_vectors = _infer_and_get_vectors(encoding = encoding,
-                                                 model = model,
-                                                 device = device)
-            vectors.extend(new_vectors)
+        if not required:
+            print('Nothing to add. Exiting...')
+            exit(0)
+        elif 'model_id' in required:
+            save_dict['model_id'] = model_id
+        else:
+            assert save_dict['model_id'] == model_id, f'Model ID mismatch: {save_dict["model_id"]} (loaded) != {model_id} (given)'
 
-    #save vectors        
-    vectors = torch.stack(vectors)
+    else:
+        save_dict = {
+            'model_id': model_id,
+        }
+        required = contain
 
-    save_dict = {
-        'model_id': model_id,
-    }
-    if 'vectors' in contain:
-        save_dict['vectors'] = vectors
-    if 'mean_vector' in contain:
-        mean_vector = vectors.mean(0)
-        save_dict['mean_vector'] = mean_vector
+    if any(x in required for x in VECTOR_ELEMENTS):
+        #load model and tokenizer, and create dataloader
+        paths, model, tokenizer, device = _prepare_for_classify(df = df,
+                                                                model_id = model_id,
+                                                                device_id = device_id,
+                                                                local_only = local_only)
+        dataloader = _create_dataloader(paths = paths,
+                                        tokenizer = tokenizer,
+                                        #prob_cut = prob_cut,
+                                        #prob_target = prob_target,
+                                        batch_size = batch_size,
+                                        verbose = True)
+        #create vectors loop
+        vectors = []
+        with torch.no_grad():
+            for encoding in tqdm(dataloader):
+                new_vectors = _infer_and_get_vectors(encoding = encoding,
+                                                     model = model,
+                                                     device = device)
+                vectors.extend(new_vectors)
+
+        #save vectors        
+        vectors = torch.stack(vectors)
+
+        if 'vectors' in required:
+            save_dict['vectors'] = vectors
+        if 'mean_vector' in required:
+            mean_vector = vectors.mean(0)
+            save_dict['mean_vector'] = mean_vector
 
     savedir = os.path.dirname(savepath)
     if savedir and (not os.path.exists(savedir) or not os.path.isdir(savedir)):
