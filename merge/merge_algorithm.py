@@ -126,7 +126,7 @@ def merge_algorithm2(seqs: list[list[str]] | tuple[list[str]],
                      probs: list[torch.Tensor] | tuple[torch.Tensor],
                      geomean: bool,
                      classifier_probs: torch.Tensor = None,
-                     debug: bool = False) -> list[str]: #TPM, TP*CLM, TPgM, TPg*CLM
+                     debug: bool = False) -> list[str]: #TPM, TP*CLM, TPgM, TPg*CLM, TPdM, TPd*CLM, TPdgM, TPdg*CLM
     assert seqs
     length, result = len(seqs), seqs[0]
     if length == 1:
@@ -145,7 +145,8 @@ def merge_algorithm2(seqs: list[list[str]] | tuple[list[str]],
     for i1, i2 in reversed(diffs):
         dic = defaultdict(lambda: 0)
         
-        best, best_value = result[i1 : i2], (classifier_probs[0] * probs[0][i1 : i2].prod()).item()
+        value = probs[0][i1 : i2].prod() ** (1 / (i2 - i1) if geomean else 1)
+        best, best_value = result[i1 : i2], (classifier_probs[0] * value).item()
         dic[''.join(best)] = best_value
 
         for n, seq in enumerate(seqs[1 : ], 1):
@@ -153,7 +154,7 @@ def merge_algorithm2(seqs: list[list[str]] | tuple[list[str]],
                                     i2 = i2,
                                     corrs = all_corrs[n - 1])
 
-            value = probs[n][j1 : j2].prod() ** (1 / (i2 - i1) if geomean else 1)
+            value = probs[n][j1 : j2].prod() ** (1 / (j2 - j1) if geomean else 1)
             cand, value = seq[j1 : j2], (classifier_probs[n] * value).item()
             if value > best_value:
                 best, best_value = cand, value
@@ -175,7 +176,7 @@ def merge_algorithm3(seqs: list[list[str]] | tuple[list[str]],
                      probs: list[torch.Tensor] | tuple[torch.Tensor],
                      geomean: bool,
                      classifier_probs: torch.Tensor = None,
-                     debug: bool = False) -> list[str]: #TPaM, TPwaCLM, TPgaM, TPgwaCLM
+                     debug: bool = False) -> list[str]: #TPaM, TPwaCLM, TPgaM, TPgwaCLM, TPdaM, TPdwaCLM, TPdgaM, TPdgwaCLM
     assert seqs
     length, result = len(seqs), seqs[0]
     if length == 1:

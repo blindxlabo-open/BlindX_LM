@@ -159,7 +159,6 @@ def concat_df(df1: pd.DataFrame,
 
 
 
-
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('dir_name', type=str)

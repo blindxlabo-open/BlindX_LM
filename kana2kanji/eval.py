@@ -18,6 +18,7 @@ if __name__ == '__main__':
     parser.add_argument('--fp16', action='store_true')
     parser.add_argument('--bf16', action='store_true')
     parser.add_argument('--tf32', action='store_true')
+    parser.add_argument('--local_only', action='store_true')
     parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
     parser.add_argument('--working_dir', type=str, default='working')
     
@@ -31,6 +32,7 @@ if __name__ == '__main__':
     fp16 = args.fp16
     bf16 = args.bf16
     tf32 = args.tf32
+    local_only = args.local_only
     random_seed = args.random_seed
     working_dir = args.working_dir
     
@@ -60,7 +62,8 @@ if __name__ == '__main__':
         print(f'\n\n[Model {i + 1}/{length}] {model_id}')
         
         model, tokenizer = load_model(model_id = model_id,
-                                      tokenizer_dict = tokenizer_dict)
+                                      tokenizer_dict = tokenizer_dict,
+                                      local_files_only = local_only)
 
         eval_loop(paths = test_dfs,
                   model = model,

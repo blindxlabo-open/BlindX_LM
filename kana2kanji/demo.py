@@ -8,6 +8,10 @@ from torch.nn import functional as F
 
 
 
+PROB_TYPES = ['softmax', 'sigmoid', 'logit']
+
+
+
 def generate(text: str,
              model,
              tokenizer,
@@ -19,6 +23,7 @@ def generate(text: str,
              return_logits: bool = False,
              return_scores: bool = False,
              return_probs: bool = False,
+             prob_type: str = 'softmax',
              return_time: bool = False,
              skip_assertion: bool = False) -> dict:
     start = perf_counter()
@@ -30,7 +35,9 @@ def generate(text: str,
         assert max_length and 0 < max_length <= tokenizer.model_max_length
         assert num_beams and num_beams > 0
         assert topk and 0 < topk <= num_beams
-    
+        if return_scores or return_probs:
+            assert prob_type in PROB_TYPES
+
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
     require_scores = return_scores or return_probs
@@ -75,7 +82,7 @@ def generate(text: str,
                 result['logits'] = [logits]
 
             if require_scores:
-                scores = F.softmax(logits, -1)
+                scores = F.softmax(logits, -1) if prob_type == 'softmax' else F.sigmoid(logits) if prob_type == 'sigmoid' else logits
                 if return_scores:
                     result['scores'] = [scores]
 
@@ -101,7 +108,7 @@ def generate(text: str,
                     all_logits.append(logit)
 
                 if require_scores:
-                    scores = F.softmax(logit, -1)
+                    scores = F.softmax(logit, -1) if prob_type == 'softmax' else F.sigmoid(logit) if prob_type == 'sigmoid' else logit
                     if return_scores:
                         all_scores.append(scores)
 
@@ -183,6 +190,7 @@ if __name__ == '__main__':
     parser.add_argument('--time', '-t', action='store_true', help='print processing time')
     parser.add_argument('--print_context', action='store_true')
     parser.add_argument('--probs', '-p', action='store_true', help='print sequence & all tokens probabilities')
+    parser.add_argument('--prob_type', type=str, default='softmax', choices=PROB_TYPES, help='probability type')
     parser.add_argument('--verbose', default=1)
 
     args = parser.parse_args()
@@ -199,6 +207,7 @@ if __name__ == '__main__':
     return_time = args.time
     print_context = args.print_context
     return_probs = args.probs
+    prob_type = args.prob_type
     verbose = args.verbose
 
     assert max_length and (max_length > 0 or max_length == -1)
@@ -276,6 +285,7 @@ if __name__ == '__main__':
                               return_logits = fixable and not return_probs,
                               return_scores = fixable and return_probs,
                               return_probs = return_probs,
+                              prob_type = prob_type,
                               return_time = return_time)
         except TypeError:
             print('[Error] invalid char found. Input again.',
@@ -302,13 +312,16 @@ if __name__ == '__main__':
         if return_probs:
             a_probs = result['probs']
             for i, (seq, length, probs) in enumerate(zip(sequences, beam_lengths, a_probs)):
-                seq_prob = torch.prod(probs)
-                gmean = seq_prob ** (1 / probs.shape[0])
+                if prob_type != 'logit':
+                    seq_prob = torch.prod(probs)
+                    gmean = seq_prob ** (1 / probs.shape[0])
 
                 seq = seq[ : length]
                 assert len(seq) == len(probs), f'{len(seq)}, {len(probs)}'
                 tokens = (dec if dec == token else f'{dec}({token})' for dec, token in zip([tokenizer.decode(token) for token in seq], tokenizer.convert_ids_to_tokens(seq)))
-                out_text += f'#{i} probability: {seq_prob :.4f}(geometric mean: {gmean :.4f})|' + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
+                out_text += f'#{i} ' \
+                            + (f'probability: {seq_prob :.4f}(geometric mean: {gmean :.4f})|' if prob_type != 'logit' else '') \
+                            + ' '.join((f"{token}:{prob :.4f}" for token, prob in zip(tokens, probs))) + '\n'
             
             #if 'sequences_scores' in result:  # EQUAL TO gmean = torch.prod(probs) ** (1 / len(probs)) = torch.log(probs).sum() / len(probs)
             #    out_text += f'#sequences_scores: ' + ' '.join((f"{prob :.4f}" for prob in result['sequences_scores'])) + '\n' 

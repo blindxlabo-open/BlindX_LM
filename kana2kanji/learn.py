@@ -1,27 +1,27 @@
 from argparse import ArgumentParser
 import glob
+from kana2kanji._model import (
+    load_model,
+    load_tokenizer,
+    T5ForConditionalGeneration,
+)
 from _learn import (
     create_optimizer,
     LMDataset,
     _set_optimizer_lr,
-)
-from kana2kanji._model import (
-    load_tokenizer,
-    load_model,
-    T5ForConditionalGeneration,
 )
 import os
 from _path import get_paths
 import pickle
 import random
 import shutil
+import torch
 from transformers import (
     get_constant_schedule,
     T5Config,
     Trainer, 
     TrainingArguments,
 )
-import torch
 
 
 
@@ -105,29 +105,32 @@ class LMDataCollator:
                                   padding = True,
                                   return_tensors = 'pt').input_ids
         return ret
+    
+
+    def _is_str_allowed(self) -> bool:
+        return not (self.prob_cut or self.prob_target)
 
 
 
 def _do_trainer(path: str,
                 model,
-                tokenizer,
+                collator: LMDataCollator,
                 batch_size: int,
                 train_args: tuple[float, tuple, int, float] = None, #tuple given -> train, None -> eval
-                prob_cut: float = 0,
-                prob_target: float = 0,
                 working_dir: str = 'working',
                 fp16: bool = False,
                 bf16: bool = False,
                 tf32: bool = False,
-                random_seed: int = None,
-                rng: torch.Generator = None) -> tuple: #output, length
+                random_seed: int = None) -> tuple: #output, length
     if train_args:
         lr, optim_arg, logging_steps, weight_decay = train_args
 
     with open(path, 'rb') as f:
         data = pickle.load(f)
 
-    if not prob_cut and not prob_target:
+    if not collator._is_str_allowed():
+        assert isinstance(data['input'][0], list)
+    elif isinstance(data['input'][0], list):
         data = data.map(lambda x: ''.join(x))
     data = LMDataset(inputs = data['input'].values.tolist(),
                      labels = data['target'].values.tolist())
@@ -159,10 +162,7 @@ def _do_trainer(path: str,
 
     args = {
         'args': TrainingArguments(**trainingarguments),
-        'data_collator': LMDataCollator(tokenizer = tokenizer,
-                                        prob_cut = prob_cut,
-                                        prob_target = prob_target,
-                                        rng = rng),
+        'data_collator': collator,
         'model': model,
     }
     if train_args:
@@ -178,6 +178,50 @@ def _do_trainer(path: str,
     print(output)
             
     return output, length
+
+
+
+def _eval_loop(paths: list[str],
+               model,
+               collator: LMDataCollator,
+               batch_size: int,
+               working_dir: str = 'working',
+               fp16: bool = False,
+               bf16: bool = False,
+               tf32: bool = False,
+               random_seed: int = None,
+               output_path: str = None,
+               output_header: str = '',
+               print_header: str = None) -> None:
+    print_header = f'{print_header} | ' if print_header is not None else ''
+
+    all_loss, all_steps = 0, 0
+    length_test = len(paths)
+    for i, path in enumerate(paths):
+        print(f'\n{print_header}Evaluate {i + 1}/{length_test}: {path}')
+
+        output, length = _do_trainer(path = path,
+                                     model = model,
+                                     collator = collator,
+                                     batch_size = batch_size,
+                                     working_dir = working_dir,
+                                     fp16 = fp16,
+                                     bf16 = bf16,
+                                     tf32 = tf32,
+                                     random_seed = random_seed)
+
+        loss = output['eval_loss']
+        all_loss += loss * length
+        all_steps += length
+        print(f'loss: {loss}')
+        if output_path:
+            with open(output_path, 'a') as f:
+                f.write(f'{output_header} {path}: {loss}\n')
+        
+    print(f'grand eval_loss: {all_loss / all_steps}')
+    if output_path:
+        with open(output_path, 'a') as f:
+            f.write(f'{output_header} (grand): {all_loss / all_steps}\n')
 
 
 
@@ -206,38 +250,23 @@ def eval_loop(paths: list[str],
     assert output_header is not None
 
     rng = torch.Generator().manual_seed(random_seed) if random_seed is not None else None
-    print_header = f'{print_header} | ' if print_header is not None else ''
-
-    all_loss, all_steps = 0, 0
-    length_test = len(paths)
-    for i, path in enumerate(paths):
-        print(f'\n{print_header}Evaluate {i + 1}/{length_test}: {path}')
-
-        output, length = _do_trainer(path = path,
-                                     model = model,
-                                     tokenizer = tokenizer,
-                                     batch_size = batch_size,
-                                     prob_cut = prob_cut,
-                                     prob_target = prob_target,
-                                     working_dir = working_dir,
-                                     fp16 = fp16,
-                                     bf16 = bf16,
-                                     tf32 = tf32,
-                                     random_seed = random_seed,
-                                     rng = rng)
-
-        loss = output['eval_loss']
-        all_loss += loss * length
-        all_steps += length
-        print(f'loss: {loss}')
-        if output_path:
-            with open(output_path, 'a') as f:
-                f.write(f'{output_header} {path}: {loss}\n')
-        
-    print(f'grand eval_loss: {all_loss / all_steps}')
-    if output_path:
-        with open(output_path, 'a') as f:
-            f.write(f'{output_header} (grand): {all_loss / all_steps}\n')
+    collator = LMDataCollator(tokenizer = tokenizer,
+                              prob_cut = prob_cut,
+                              prob_target = prob_target,
+                              rng = rng)
+    
+    _eval_loop(paths = paths,
+               model = model,
+               collator = collator,
+               batch_size = batch_size,
+               working_dir = working_dir,
+               fp16 = fp16,
+               bf16 = bf16,
+               tf32 = tf32,
+               random_seed = random_seed,
+               output_path = output_path,
+               output_header = output_header,
+               print_header = print_header)
 
 
 
@@ -393,24 +422,25 @@ if __name__ == '__main__':
                           optimizer = adamw)
         if not rng and random_seed is not None:
             rng = torch.Generator().manual_seed(random_seed + ep)
-                
+        collator = LMDataCollator(tokenizer = tokenizer,
+                                  prob_cut = prob_cut,
+                                  prob_target = prob_target,
+                                  rng = rng)
+    
         length_train = len(train_df)
         for i, path in enumerate(train_df[resume_split : ], resume_split):
             print(f'\nEpoch {ep + 1}/{epoch} | Train {i + 1}/{length_train}: {path}')
 
             _do_trainer(path = path,
                         model = model,
-                        tokenizer = tokenizer,
+                        collator = collator,
                         batch_size = batch_size,
                         train_args = (lr * (lr_decay_ratio ** ep), (adamw, get_constant_schedule(adamw)), logging_steps, weight_decay),
-                        prob_cut = prob_cut,
-                        prob_target = prob_target,
                         working_dir = working_dir,
                         fp16 = fp16,
                         bf16 = bf16,
                         tf32 = tf32,
-                        random_seed = random_seed + ep if random_seed is not None else 42,
-                        rng = rng)
+                        random_seed = random_seed + ep if random_seed is not None else 42)
 
             if i == length_train - 1:
                 model.save_pretrained(f'{dir_name}{ep + 1}')

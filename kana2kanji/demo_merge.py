@@ -21,8 +21,8 @@ import torch
 
 MERGE_TYPES_BY_ALGORITHM = [['CLM'], #no merge algorithm
                             ['MV', 'MVwCL', 'MVT', 'MVTwCL'], #1
-                            ['TPM', 'TP*CLM', 'TPgM', 'TPg*CLM'], #2
-                            ['TPaM', 'TPwaCLM', 'TPgaM', 'TPgwaCLM'], #3
+                            ['TPM', 'TP*CLM', 'TPgM', 'TPg*CLM', 'TPdM', 'TPd*CLM', 'TPdgM', 'TPdg*CLM'], #2
+                            ['TPaM', 'TPwaCLM', 'TPgaM', 'TPgwaCLM', 'TPdaM', 'TPdwaCLM', 'TPdgaM', 'TPdgwaCLM'], #3
                             ['TPEM'], #4
                             ['TPEaM', 'TPEwaCLM']] #5
 MERGE_TYPES = [t for lst in MERGE_TYPES_BY_ALGORITHM for t in lst]
@@ -120,6 +120,7 @@ def generate_merge(text: str,
                                          skip_special_tokens = True) if decoder_input_ids is not None else ''
     require_scores = merge_type in MERGE_TYPES_BY_ALGORITHM[4] + MERGE_TYPES_BY_ALGORITHM[5]
     require_probs = merge_type in MERGE_TYPES_BY_ALGORITHM[2] + MERGE_TYPES_BY_ALGORITHM[3] or return_probs
+    prob_type = 'sigmoid' if 'TPd' in merge_type else 'softmax'
     for index in used_indexes:
         result_ = generate(text = text,
                            model = models[index],
@@ -130,6 +131,7 @@ def generate_merge(text: str,
                            device = device,
                            return_scores = require_scores,
                            return_probs = require_probs,
+                           prob_type = prob_type,
                            return_time = return_time,)
                            #skip_assertion = True)
 
@@ -159,7 +161,7 @@ def generate_merge(text: str,
     elif merge_type in MERGE_TYPES_BY_ALGORITHM[2]:
         result_ = merge_algorithm2(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
                                    probs = all_probs,
-                                   geomean = 'TPg' in merge_type,
+                                   geomean = 'TPg' in merge_type or 'TPdg' in merge_type,
                                    classifier_probs = classifier_probs,
                                    debug = debug)
         result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
@@ -167,7 +169,7 @@ def generate_merge(text: str,
     elif merge_type in MERGE_TYPES_BY_ALGORITHM[3]:
         result_ = merge_algorithm3(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
                                    probs = all_probs,
-                                   geomean = 'TPg' in merge_type,
+                                   geomean = 'TPg' in merge_type or 'TPdg' in merge_type,
                                    classifier_probs = classifier_probs,
                                    debug = debug)
         result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
