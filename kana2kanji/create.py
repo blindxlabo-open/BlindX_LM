@@ -161,13 +161,13 @@ def concat_df(df1: pd.DataFrame,
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('dir_name', type=str)
-    parser.add_argument('savedir_name', type=str)
+    parser.add_argument('dir_name', nargs='+', type=str)
     parser.add_argument('--max_length', type=int, default=None)
-    parser.add_argument('--str', '-s', action='store_true', help='Samples will be str-type(otherwise, list-type). DO NOT USE if you use it with prob_cut or prob_target.')
+    parser.add_argument('--str', action='store_true', help='Samples will be str-type(otherwise, list-type). DO NOT USE if you use it with prob_cut or prob_target.')
     parser.add_argument('--downsize', type=float, default=1)
     parser.add_argument('--val', type=float, default=0, help='data split ratio for validation split')
     parser.add_argument('--test', type=float, default=0, help='data split ratio for test split')
+    parser.add_argument('--savedir_name', '-s', type=str, default=None)
     parser.add_argument('--train_concat', action='store_true')
     parser.add_argument('--val_concat', action='store_true')
     parser.add_argument('--test_concat', action='store_true')
@@ -176,12 +176,12 @@ if __name__ == '__main__':
     
     args = parser.parse_args()
     dir_name = args.dir_name
-    savedir_name = args.savedir_name
     max_length = args.max_length
     str_type = args.str
     downsize = args.downsize
     val_r = args.val
     test_r = args.test
+    savedir_name = args.savedir_name
     train_concat = args.train_concat
     val_concat = args.val_concat
     test_concat = args.test_concat
@@ -197,7 +197,12 @@ if __name__ == '__main__':
         assert savedir_name.endswith('_train') or savedir_name.endswith('_val') or savedir_name.endswith('_test')
     assert random_seed is None or random_seed >= 0
 
-    paths = get_paths(dir_name)
+    if len(dir_name) != 1:
+        assert savedir_name
+    else:
+        savedir_name = dir_name[0]
+
+    paths = get_paths(*dir_name)
     print(paths)
 
     train_data, val_data, test_data, history_dict = create_df(), create_df(), create_df(), set()
