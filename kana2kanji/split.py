@@ -42,7 +42,7 @@ if __name__ == '__main__':
 
     per_length = math.ceil(len(data) / split_num)
     for i in range(split_num):
-        split = data[i * per_length : (i + 1) * per_length]
+        split = data[i * per_length : (i + 1) * per_length].reset_index(drop = True)
 
         savepath = f'{savedir_name}_{i + 1}.pkl'
         if verbose:
