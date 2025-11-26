@@ -1,7 +1,10 @@
 from argparse import ArgumentParser
+from classifier.create_vectors import load_classifier
+from classifier.eval_vectors import Similarity_MeanVector
 from .demo_merge import (
     generate_merge,
     MERGE_TYPES,
+    MERGE_TYPES_REQUIRE_CLASSIFIER,
     _prepare_for_merge,
 )
 import evaluate
@@ -11,6 +14,7 @@ from merge.distance import levenshtein_with_css
 import numpy as np
 import os
 import pandas as pd
+import torch
 from tqdm import tqdm
 
 
@@ -19,6 +23,7 @@ if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument('merge_type', type=str, choices=MERGE_TYPES)
     parser.add_argument('model', type=str, nargs='+')
+    parser.add_argument('--classifier', type=str, nargs='+', default=None)
     parser.add_argument('--input', '-i', type=str, nargs='+', required=True, help='Give pairs of [excel file path, sheet name]')
     parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--num_beams', type=int, default=1)
@@ -33,6 +38,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     merge_type = args.merge_type
     model_ids = args.model
+    classifier_paths = args.classifier
     input_paths_and_sheets = args.input
     max_length = args.max_length
     num_beams = args.num_beams
@@ -44,6 +50,11 @@ if __name__ == "__main__":
     return_time = args.time
     verbose = args.verbose
     
+    if merge_type in MERGE_TYPES_REQUIRE_CLASSIFIER:
+        assert classifier_paths
+    if classifier_paths:
+        assert len(classifier_paths) == len(model_ids)
+        assert all(path.endswith('.pt') for path in classifier_paths)
     assert len(input_paths_and_sheets) % 2 == 0
     input_paths, input_sheets = [x for i, x in enumerate(input_paths_and_sheets) if i % 2 == 0], [x for i, x in enumerate(input_paths_and_sheets) if i % 2 == 1]
     assert all(path.endswith('.xlsx') for path in input_paths)
@@ -59,6 +70,25 @@ if __name__ == "__main__":
     models, tokenizer, device = _prepare_for_merge(model_ids = model_ids,
                                                    max_length = max_length,
                                                    device_id = device_id)
+    
+    if classifier_paths:
+        sim_classes = []
+        
+        vector_dict = torch.load(classifier_paths[0],
+                                 map_location = 'cpu')
+        classifier_id = vector_dict['model_id']
+        classifier, classifier_tokenizer = load_classifier(model_id = classifier_id)
+        classifier.eval().to(device)
+        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+
+        for path in classifier_paths[1 : ]:
+            vector_dict = torch.load(path,
+                                     map_location = 'cpu')
+            assert vector_dict['model_id'] == classifier_id
+            sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+    else:
+        sim_classes, classifier, classifier_tokenizer = None, None, None
+
 
     keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
     bleu = evaluate.load('bleu')
@@ -83,6 +113,11 @@ if __name__ == "__main__":
                                     merge_type = merge_type,
                                     models = models,
                                     tokenizer = tokenizer,
+                                    sim_classes = sim_classes,
+                                    classifier = classifier,
+                                    classifier_tokenizer = classifier_tokenizer,
+                                    threshold = 0.5,
+                                    allow_no_conversion = False,
                                     max_length = max_length,
                                     num_beams = num_beams,
                                     device = device,

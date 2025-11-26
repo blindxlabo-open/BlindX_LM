@@ -1,4 +1,9 @@
 from argparse import ArgumentParser
+from classifier.create_vectors import (
+    _infer_and_get_vectors,
+    load_classifier,
+)
+from classifier.eval_vectors import Similarity_MeanVector
 from .demo import (
     generate,
     _get_input,
@@ -70,6 +75,7 @@ def generate_merge(text: str,
                    merge_type: str,
                    models: list | tuple,
                    tokenizer,
+                   sim_classes: list = None,
                    classifier = None,
                    classifier_tokenizer = None,
                    threshold: float = None,
@@ -92,19 +98,37 @@ def generate_merge(text: str,
         assert tokenizer
         assert decoder_input_ids is None or (decoder_input_ids.ndim == 2 and decoder_input_ids.shape[0] == 1)
         assert max_length and 0 < max_length <= tokenizer.model_max_length
-        if classifier:
+        if sim_classes:
+            assert len(models) == len(sim_classes)
+            assert classifier
             assert classifier_tokenizer
-            assert threshold is not None and 0 <= threshold <= 1
+            assert threshold is None or 0 <= threshold <= 1
             assert max_length <= classifier_tokenizer.model_max_length
         assert num_beams and num_beams > 0
     
     if classifier:
-        raise NotImplementedError
+        encoding = classifier_tokenizer(text,
+                                        return_tensors = 'pt')
+        encoding = {k: v.to(device) for k, v in encoding.items()}
+        with torch.no_grad():
+            output = classifier(**encoding)
+        vector = output.last_hidden_state[0, : encoding['attention_mask'][0].sum()].mean(0).to('cpu').unsqueeze(0)
+
+        vectors = (torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) + 1) / 2
+        vectors /= vectors.max()
+
+        used_indexes_ = vectors.argsort(descending = True).numpy().tolist()
+        used_indexes = used_indexes_[ : (vectors >= threshold).sum()] if threshold is not None else used_indexes_
+        if not used_indexes and not allow_no_conversion:
+            used_indexes = used_indexes_[ : 1]
     
         if merge_type in MERGE_TYPES_BY_ALGORITHM[0] and len(used_indexes) >= 2:
-            pass
-
+            used_indexes = used_indexes[ : 1]
             merge_type = MERGE_TYPES_BY_ALGORITHM[1][0]
+
+        classifier_probs = vectors[used_indexes]
+        print(used_indexes)
+        print(classifier_probs)
     else:
         classifier_probs, used_indexes = None, list(range(len(models)))
 
@@ -212,6 +236,7 @@ if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('merge_type', type=str, choices=MERGE_TYPES)
     parser.add_argument('model', type=str, nargs='+')
+    parser.add_argument('--classifier', type=str, nargs='+', default=None)
     parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--num_beams', type=int, default=1)
     parser.add_argument('--context', '-c', action='store_true')
@@ -229,6 +254,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     merge_type = args.merge_type
     model_ids = args.model
+    classifier_paths = args.classifier
     max_length = args.max_length
     num_beams = args.num_beams
     context = args.context
@@ -244,6 +270,11 @@ if __name__ == '__main__':
     verbose = args.verbose
 
     length = len(model_ids)
+    if merge_type in MERGE_TYPES_REQUIRE_CLASSIFIER:
+        assert classifier_paths
+    if classifier_paths:
+        assert len(classifier_paths) == length
+        assert all(path.endswith('.pt') for path in classifier_paths)
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
     assert device_id is None or device_id >= -1
@@ -257,6 +288,25 @@ if __name__ == '__main__':
     models, tokenizer, device = _prepare_for_merge(model_ids = model_ids,
                                                    max_length = max_length,
                                                    device_id = device_id)
+    
+    if classifier_paths:
+        sim_classes = []
+        
+        vector_dict = torch.load(classifier_paths[0],
+                                 map_location = 'cpu')
+        classifier_id = vector_dict['model_id']
+        classifier, classifier_tokenizer = load_classifier(model_id = classifier_id)
+        classifier.eval().to(device)
+        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+
+        for path in classifier_paths[1 : ]:
+            vector_dict = torch.load(path,
+                                     map_location = 'cpu')
+            assert vector_dict['model_id'] == classifier_id
+            sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+    else:
+        sim_classes, classifier, classifier_tokenizer = None, None, None
+
     
     while True:
         result = _get_input(context = context,
@@ -273,10 +323,11 @@ if __name__ == '__main__':
                                     merge_type = merge_type,
                                     models = models,
                                     tokenizer = tokenizer,
-                                    classifier = None,
-                                    classifier_tokenizer = None,
-                                    threshold = None,
-                                    allow_no_conversion = None,
+                                    sim_classes = sim_classes,
+                                    classifier = classifier,
+                                    classifier_tokenizer = classifier_tokenizer,
+                                    threshold = 0.5,
+                                    allow_no_conversion = False,
                                     decoder_input_ids = context_ids,
                                     max_length = max_length,
                                     num_beams = num_beams,
@@ -305,11 +356,11 @@ if __name__ == '__main__':
             else:
                 names_ = [names[index] for index in used_indexes]
                 names_, _, max_count = str_with_space(*names_)
-                for index, name, text_ in zip(used_indexes, names_, texts):
+                for i, (name, text_) in enumerate(zip(names_, texts)):
                     out_text += f'#{name}: {text_}\n'
 
                     if return_probs:
-                        seq, beam_length, probs = seqs[index], beam_lengths[index], all_probs[index]
+                        seq, beam_length, probs = seqs[i], beam_lengths[i], all_probs[i]
                         seq_prob = torch.prod(probs)
                         gmean = seq_prob ** (1 / probs.shape[0])
 

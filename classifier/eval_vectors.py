@@ -22,8 +22,8 @@ class SimilarityFunction:
         self.description = description
 
 
-    def compute(self,
-                vectors: torch.Tensor) -> torch.Tensor:
+    def __call__(self,
+                 vectors: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
     
 
@@ -41,8 +41,8 @@ class Similarity_Vectors(SimilarityFunction):
                                                 dim = 1).reshape(1, -1)
 
 
-    def compute(self,
-                vectors: torch.Tensor) -> torch.Tensor:
+    def __call__(self,
+                 vectors: torch.Tensor) -> torch.Tensor:
         product = torch.matmul(vectors, self.vectors_t)
 
         vectors_norm = torch.linalg.norm(vectors,
@@ -67,8 +67,8 @@ class Similarity_MeanVector(SimilarityFunction):
         self.mean_vector_norm = torch.linalg.norm(mean_vector)
 
 
-    def compute(self,
-                vectors: torch.Tensor) -> torch.Tensor:
+    def __call__(self,
+                 vectors: torch.Tensor) -> torch.Tensor:
         product = torch.matmul(vectors, self.mean_vector_t).squeeze(1)
 
         vectors_norm = torch.linalg.norm(vectors,
@@ -161,7 +161,7 @@ if __name__ == '__main__':
                 vectors = torch.stack(vectors)
 
                 for method, sim_class in methods.items():
-                    scores = sim_class.compute(vectors = vectors)
+                    scores = sim_class(vectors = vectors)
                     all_scores[method] = torch.cat((all_scores[method], scores),
                                                    0)
         

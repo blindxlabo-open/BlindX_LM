@@ -189,7 +189,7 @@ if __name__ == '__main__':
     verbose = args.verbose
     
     assert max_length is None or max_length > 0
-    assert downsize and 0 < downsize <= 1
+    assert 0 < downsize <= 1
     assert 0 <= val_r < 1
     assert 0 <= test_r < 1
     assert 0 <= val_r + test_r < 1

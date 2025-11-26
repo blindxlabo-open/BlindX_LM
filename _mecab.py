@@ -26,6 +26,8 @@ def fix_nichime(input: list[str],
 
 
 
+_fullwidth_digits = '０１２３４５６７８９'
+_halfwidth_digits = '0123456789'
 _space_char = (' ', '\t', '\n')
 
 
@@ -33,6 +35,7 @@ _space_char = (' ', '\t', '\n')
 def get_pair_split(text: str,
                    tagger: Tagger,
                    fix: list = [fix_nichime],
+                   fullwidth_digit_perturbation: float = 0,
                    pronounce: bool = False,
                    rng: np.random.Generator = None,
                    debug: bool = False,
@@ -41,6 +44,17 @@ def get_pair_split(text: str,
         assert text is not None
         assert tagger
         assert fix is not None and all(callable(f) for f in fix)
+        assert fullwidth_digit_perturbation is not None and 0 <= fullwidth_digit_perturbation <= 1
+
+    fullwidth_digit_perturbated = False
+    if fullwidth_digit_perturbation:
+        if any(c in text for c in _fullwidth_digits) and not any(c in text for c in _halfwidth_digits):
+            if rng is None:
+                rng = np.random.default_rng()
+            if rng.random() < fullwidth_digit_perturbation:
+                for fw, hw in zip(_fullwidth_digits, _halfwidth_digits):
+                    text = text.replace(fw, hw)
+                fullwidth_digit_perturbated = True
 
     node = tagger.parseToNode(text)
     spl_index = 8 if pronounce else 7
@@ -82,4 +96,13 @@ def get_pair_split(text: str,
         input, label = f(input = input,
                          label = label,
                          rng = rng)
+    
+    if fullwidth_digit_perturbated:
+        for index, (i, l) in enumerate(zip(input, label)):
+            for fw, hw in zip(_fullwidth_digits, _halfwidth_digits):
+                i = i.replace(hw, fw)
+                l = l.replace(hw, fw)
+            input[index] = i
+            label[index] = l
+    
     return input, label, cut
