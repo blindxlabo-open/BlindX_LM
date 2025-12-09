@@ -1,10 +1,9 @@
 from argparse import ArgumentParser
-from classifier.create_vectors import load_classifier
-from classifier.eval_vectors import Similarity_MeanVector
 from .demo_merge import (
     generate_merge,
     MERGE_TYPES,
     MERGE_TYPES_REQUIRE_CLASSIFIER,
+    _prepare_for_classifier_inference,
     _prepare_for_merge,
 )
 import evaluate
@@ -14,8 +13,11 @@ from merge.distance import levenshtein_with_css
 import numpy as np
 import os
 import pandas as pd
-import torch
 from tqdm import tqdm
+
+
+
+SHEET_NAMES = ('row', 'fixkana')
 
 
 
@@ -60,7 +62,7 @@ if __name__ == "__main__":
     assert all(path.endswith('.xlsx') for path in input_paths)
     for path in input_paths:
         assert os.path.exists(path), f'Input file is not found. Check path and try again: {path}'
-    assert all(sheet in ('row', 'fixkana') for sheet in input_sheets)
+    assert all(sheet in SHEET_NAMES for sheet in input_sheets)
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
     assert device_id is None or device_id >= -1
@@ -72,27 +74,14 @@ if __name__ == "__main__":
                                                    device_id = device_id)
     
     if classifier_paths:
-        sim_classes = []
-        
-        vector_dict = torch.load(classifier_paths[0],
-                                 map_location = 'cpu')
-        classifier_id = vector_dict['model_id']
-        classifier, classifier_tokenizer = load_classifier(model_id = classifier_id)
-        classifier.eval().to(device)
-        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
-
-        for path in classifier_paths[1 : ]:
-            vector_dict = torch.load(path,
-                                     map_location = 'cpu')
-            assert vector_dict['model_id'] == classifier_id
-            sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+        sim_classes, classifier, classifier_tokenizer = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                                          device = device)
     else:
         sim_classes, classifier, classifier_tokenizer = None, None, None
 
-
     keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
     bleu = evaluate.load('bleu')
-    tagger = Tagger('-d D:/BlindXV2/neologd')
+    tagger = Tagger('-d ../../Python/BlindX/neologd')
 
     length = len(input_paths)
     for i, (path, sheet) in enumerate(zip(input_paths, input_sheets)):
@@ -116,7 +105,7 @@ if __name__ == "__main__":
                                     sim_classes = sim_classes,
                                     classifier = classifier,
                                     classifier_tokenizer = classifier_tokenizer,
-                                    threshold = 0.5,
+                                    threshold = None,
                                     allow_no_conversion = False,
                                     max_length = max_length,
                                     num_beams = num_beams,

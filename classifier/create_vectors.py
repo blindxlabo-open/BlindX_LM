@@ -6,6 +6,7 @@ import os
 from _path import get_paths
 import pickle
 from _str_with_space import str_with_space
+from time import perf_counter
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -60,16 +61,26 @@ def _create_dataloader(paths: list[str],
 
 
 def _infer_and_get_vectors(encoding,
-                           model,
-                           device: str) -> list[torch.Tensor]:
+                           model, #required to be already on the same device as the argument
+                           device: str) -> dict:
     encoding = {k: v.to(device) for k, v in encoding.items()}
-    output = model(**encoding)
+
+    start = perf_counter()
+    with torch.no_grad():
+        output = model(**encoding)
+    end = perf_counter()
+
+    result = {
+        'model_time': end - start,
+    }
 
     vectors = []
     for attention_mask, last_hidden_state in zip(encoding['attention_mask'], output.last_hidden_state):
-        token_emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
-        vectors.append(token_emb)
-    return vectors
+        emb = last_hidden_state[ : attention_mask.sum()].mean(0).to('cpu')
+        vectors.append(emb)
+
+    result['vectors'] = vectors
+    return result
 
 
 
@@ -170,7 +181,7 @@ def _prepare_for_classify(df: list[str],
     
 
 
-VECTOR_ELEMENTS = ['vectors', 'mean_vector']
+VECTOR_ELEMENTS = ['mean_vector']
     
     
 
@@ -240,20 +251,19 @@ if __name__ == '__main__':
                                         #prob_target = prob_target,
                                         batch_size = batch_size,
                                         verbose = True)
+        
         #create vectors loop
         vectors = []
         with torch.no_grad():
             for encoding in tqdm(dataloader):
                 new_vectors = _infer_and_get_vectors(encoding = encoding,
                                                      model = model,
-                                                     device = device)
+                                                     device = device)['vectors']
                 vectors.extend(new_vectors)
 
         #save vectors        
         vectors = torch.stack(vectors)
 
-        if 'vectors' in required:
-            save_dict['vectors'] = vectors
         if 'mean_vector' in required:
             mean_vector = vectors.mean(0)
             save_dict['mean_vector'] = mean_vector

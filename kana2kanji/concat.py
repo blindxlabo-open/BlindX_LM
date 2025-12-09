@@ -21,7 +21,7 @@ if __name__ == '__main__':
 
     if len(dir_name) != 1:
         assert savedir_name
-    else:
+    elif not savedir_name:
         savedir_name = dir_name[0]
 
     paths = get_paths(*dir_name)

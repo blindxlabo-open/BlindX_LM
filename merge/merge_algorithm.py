@@ -232,13 +232,18 @@ def merge_algorithm3(seqs: list[list[str]] | tuple[list[str]],
 
 def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
                      scores: list[torch.Tensor] | tuple[torch.Tensor],
-                     debug: bool = False) -> list[str]: #TPEM
+                     classifier_probs: torch.Tensor = None,
+                     debug: bool = False) -> list[str]: #TPEM, TPE*CLM
     assert seqs
     length, result = len(seqs), seqs[0]
     if length == 1:
         return result
     
     assert scores and len(scores) == length and all(score.ndim == 2 and score.shape[0] == len(seq) for seq, score in zip(seqs, scores))
+    if classifier_probs is not None:
+        assert classifier_probs.shape == (length, )
+    else:
+        classifier_probs = torch.ones(length)
     
     diffs, all_corrs = _get_diffs_and_corrs(seqs = seqs,
                                             allow_empty_diff = False)
@@ -248,7 +253,7 @@ def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
         dic = defaultdict(lambda: 0)
         
         value = scores[0][i1 : i2]
-        best, best_value = result[i1 : i2], (-value * torch.log(value)).sum(dim = 1).mean().item()
+        best, best_value = result[i1 : i2], (classifier_probs[0] * (-value * torch.log(value)).sum(dim = 1).mean()).item()
 
         dic[''.join(best)] = best_value
 
@@ -258,7 +263,7 @@ def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
                                     corrs = all_corrs[n - 1])
 
             value = scores[n][j1 : j2]
-            cand, value = seq[j1 : j2], (-value * torch.log(value)).sum(dim = 1).mean().item()
+            cand, value = seq[j1 : j2], (classifier_probs[n] * (-value * torch.log(value)).sum(dim = 1).mean()).item()
             if value < best_value:
                 best, best_value = cand, value
             cand = ''.join(cand)

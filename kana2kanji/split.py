@@ -27,7 +27,7 @@ if __name__ == '__main__':
     assert len(path) == 1, f'Specify a single file to split. Specified: {dir_name}'
     path = path[0]
 
-    if savedir_name is None:
+    if not savedir_name:
         savedir_name = dir_name
 
     if verbose:

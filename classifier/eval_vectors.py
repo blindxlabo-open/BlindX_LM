@@ -123,11 +123,6 @@ if __name__ == '__main__':
             model_id = DEFAULT_MODEL_ID
 
     methods = dict()
-    if 'vectors' in eval_type:
-        key = 'vectors'
-        assert key in vector_dict, f'"{key}" not found in the vector file.'
-        methods['vectors'] = Similarity_Vectors(vectors = vector_dict[key],
-                                                description = 'max of cos-similarity with all vectors')
     if 'mean_vector' in eval_type:
         key = 'mean_vector'
         assert key in vector_dict, f'"{key}" not found in the vector file.'
@@ -157,7 +152,7 @@ if __name__ == '__main__':
             for encoding in tqdm(dataloader):
                 vectors = _infer_and_get_vectors(encoding = encoding,
                                                  model = model,
-                                                 device = device)
+                                                 device = device)['vectors']
                 vectors = torch.stack(vectors)
 
                 for method, sim_class in methods.items():

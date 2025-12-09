@@ -1,5 +1,8 @@
 from argparse import ArgumentParser
-from _device import device_id_to_device
+from _device import (
+    device_id_to_device,
+    device_None_process,
+)
 from ._model import load_model
 import sys
 from time import perf_counter
@@ -38,8 +41,7 @@ def generate(text: str,
         if return_scores or return_probs:
             assert prob_type in PROB_TYPES
 
-    if device is None:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    device = device_None_process(device = device)
     require_scores = return_scores or return_probs
     require_logits = return_logits or require_scores
 

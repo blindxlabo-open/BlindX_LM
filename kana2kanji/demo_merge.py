@@ -3,12 +3,18 @@ from classifier.create_vectors import (
     _infer_and_get_vectors,
     load_classifier,
 )
-from classifier.eval_vectors import Similarity_MeanVector
+from classifier.eval_vectors import (
+    SimilarityFunction,
+    Similarity_MeanVector,
+)
 from .demo import (
     generate,
     _get_input,
 )
-from _device import device_id_to_device
+from _device import (
+    device_id_to_device,
+    device_None_process,
+)
 from merge.merge_algorithm import (
     merge_algorithm1,
     merge_algorithm2,
@@ -28,10 +34,55 @@ MERGE_TYPES_BY_ALGORITHM = [['CLM'], #no merge algorithm
                             ['MV', 'MVwCL', 'MVT', 'MVTwCL'], #1
                             ['TPM', 'TP*CLM', 'TPgM', 'TPg*CLM', 'TPdM', 'TPd*CLM', 'TPdgM', 'TPdg*CLM'], #2
                             ['TPaM', 'TPwaCLM', 'TPgaM', 'TPgwaCLM', 'TPdaM', 'TPdwaCLM', 'TPdgaM', 'TPdgwaCLM'], #3
-                            ['TPEM'], #4
+                            ['TPEM', 'TPE*CLM'], #4
                             ['TPEaM', 'TPEwaCLM']] #5
 MERGE_TYPES = [t for lst in MERGE_TYPES_BY_ALGORITHM for t in lst]
 MERGE_TYPES_REQUIRE_CLASSIFIER = [t for t in MERGE_TYPES if 'CL' in t]
+
+
+
+def classify(text: str,
+             model,
+             tokenizer,
+             sim_classes: list[SimilarityFunction],
+             device: str = None,
+             return_time: bool = False,
+             skip_assertion: bool = False) -> dict:
+    start = perf_counter()
+    if not skip_assertion:
+        assert text is not None
+        assert model
+        assert tokenizer
+        assert sim_classes and all(sim_classes)
+
+    device = device_None_process(device = device)
+
+    encoding = tokenizer(text,
+                         return_tensors = 'pt')
+    model.eval().to(device)
+    output = _infer_and_get_vectors(encoding = encoding,
+                                    model = model,
+                                    device = device)
+    vector = output['vectors'][0].unsqueeze(0)
+
+    sims = torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) #if sim_type is mean_vector, getting cos-sims AT ONE TIME will be better performance
+    sims = (sims + 1) / 2
+    result = {
+        'similarities': sims,
+    }
+
+    sims = torch.clamp(sims - 0.6, min = 1e-8)
+    #sims = 1 - sims
+    #sims /= sims.sum()
+    #sims = 1 - sims
+    probs = sims / sims.sum()
+    result['probs'] = probs
+
+    if return_time:
+        result['model_time'] = output['model_time']
+        result['process_time'] = perf_counter() - start
+
+    return result
 
 
 
@@ -107,18 +158,14 @@ def generate_merge(text: str,
         assert num_beams and num_beams > 0
     
     if classifier:
-        encoding = classifier_tokenizer(text,
-                                        return_tensors = 'pt')
-        encoding = {k: v.to(device) for k, v in encoding.items()}
-        with torch.no_grad():
-            output = classifier(**encoding)
-        vector = output.last_hidden_state[0, : encoding['attention_mask'][0].sum()].mean(0).to('cpu').unsqueeze(0)
-
-        vectors = (torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) + 1) / 2
-        vectors /= vectors.max()
-
-        used_indexes_ = vectors.argsort(descending = True).numpy().tolist()
-        used_indexes = used_indexes_[ : (vectors >= threshold).sum()] if threshold is not None else used_indexes_
+        sims = classify(text = text,
+                        model = classifier,
+                        tokenizer = classifier_tokenizer,
+                        sim_classes = sim_classes,
+                        device = device)['probs']
+        
+        used_indexes_ = sims.argsort(descending = True).numpy().tolist()
+        used_indexes = used_indexes_[ : (sims >= threshold).sum()] if threshold is not None else used_indexes_
         if not used_indexes and not allow_no_conversion:
             used_indexes = used_indexes_[ : 1]
     
@@ -126,9 +173,7 @@ def generate_merge(text: str,
             used_indexes = used_indexes[ : 1]
             merge_type = MERGE_TYPES_BY_ALGORITHM[1][0]
 
-        classifier_probs = vectors[used_indexes]
-        print(used_indexes)
-        print(classifier_probs)
+        classifier_probs = sims[used_indexes]
     else:
         classifier_probs, used_indexes = None, list(range(len(models)))
 
@@ -201,6 +246,7 @@ def generate_merge(text: str,
     elif merge_type in MERGE_TYPES_BY_ALGORITHM[4]:
         result_ = merge_algorithm4(seqs = [tokenizer.convert_ids_to_tokens(seq) for seq in all_seqs],
                                    scores = all_scores,
+                                   classifier_probs = classifier_probs,
                                    debug = debug)
         result_ = tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.convert_tokens_to_ids(result_),
                                    skip_special_tokens = True)
@@ -229,7 +275,28 @@ def generate_merge(text: str,
         })
 
     return result
-                         
+
+
+
+def _prepare_for_classifier_inference(paths: list[str],
+                                      device: str) -> tuple: #sim_classes, classifier, classifier_tokenizer
+    sim_classes = []
+        
+    vector_dict = torch.load(paths[0],
+                             map_location = 'cpu')
+    model_id = vector_dict['model_id']
+    model, tokenizer = load_classifier(model_id = model_id)
+    model.eval().to(device)
+    sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+
+    for path in paths[1 : ]:
+        vector_dict = torch.load(path,
+                                 map_location = 'cpu')
+        assert vector_dict['model_id'] == model_id
+        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+
+    return sim_classes, model, tokenizer
+
 
 
 if __name__ == '__main__':
@@ -290,20 +357,8 @@ if __name__ == '__main__':
                                                    device_id = device_id)
     
     if classifier_paths:
-        sim_classes = []
-        
-        vector_dict = torch.load(classifier_paths[0],
-                                 map_location = 'cpu')
-        classifier_id = vector_dict['model_id']
-        classifier, classifier_tokenizer = load_classifier(model_id = classifier_id)
-        classifier.eval().to(device)
-        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
-
-        for path in classifier_paths[1 : ]:
-            vector_dict = torch.load(path,
-                                     map_location = 'cpu')
-            assert vector_dict['model_id'] == classifier_id
-            sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+        sim_classes, classifier, classifier_tokenizer = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                                          device = device)
     else:
         sim_classes, classifier, classifier_tokenizer = None, None, None
 
@@ -326,7 +381,7 @@ if __name__ == '__main__':
                                     sim_classes = sim_classes,
                                     classifier = classifier,
                                     classifier_tokenizer = classifier_tokenizer,
-                                    threshold = 0.5,
+                                    threshold = None,
                                     allow_no_conversion = False,
                                     decoder_input_ids = context_ids,
                                     max_length = max_length,
