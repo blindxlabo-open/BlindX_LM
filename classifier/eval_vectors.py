@@ -131,17 +131,16 @@ if __name__ == '__main__':
     print(f'Methods which will be used: {eval_type}')
     
     #load model and tokenizer
-    paths, model, tokenizer, device = _prepare_for_classify(df = df,
-                                                            model_id = model_id,
-                                                            device_id = device_id,
-                                                            local_only = local_only)
+    paths, model, device = _prepare_for_classify(df = df,
+                                                 model_id = model_id,
+                                                 device_id = device_id,
+                                                 local_only = local_only)
 
     length = len(paths)
     for i, path in enumerate(paths):
         print(f'\n{i + 1}/{length}: {path}')
 
         dataloader = _create_dataloader(paths = [path],
-                                        tokenizer = tokenizer,
                                         #prob_cut = prob_cut,
                                         #prob_target = prob_target,
                                         batch_size = batch_size)
@@ -149,16 +148,30 @@ if __name__ == '__main__':
         all_scores = {method: torch.empty(0,
                                           dtype = float) for method in eval_type}
         with torch.no_grad():
-            for encoding in tqdm(dataloader):
-                vectors = _infer_and_get_vectors(encoding = encoding,
-                                                 model = model,
-                                                 device = device)['vectors']
-                vectors = torch.stack(vectors)
+            if isinstance(model, tuple):
+                model_, tokenizer = model
+                for inputs in tqdm(dataloader):
+                    encoding = tokenizer(inputs,
+                                         padding = True,
+                                         return_tensors = 'pt')
+                    vectors = _infer_and_get_vectors(encoding = encoding,
+                                                     model = model_,
+                                                     device = device)['vectors']
+                    vectors = torch.stack(vectors)
 
-                for method, sim_class in methods.items():
-                    scores = sim_class(vectors = vectors)
-                    all_scores[method] = torch.cat((all_scores[method], scores),
-                                                   0)
-        
+                    for method, sim_class in methods.items():
+                        scores = sim_class(vectors = vectors)
+                        all_scores[method] = torch.cat((all_scores[method], scores),
+                                                       0)
+            else: #SentenceTransformer
+                for inputs in tqdm(dataloader):
+                    vectors = model.encode(inputs,
+                                           convert_to_tensor = True)
+
+                    for method, sim_class in methods.items():
+                        scores = sim_class(vectors = vectors)
+                        all_scores[method] = torch.cat((all_scores[method], scores),
+                                                       0)
+
         for method, sim_class in methods.items():
             print(f'{sim_class.description}: {all_scores[method].mean().item()}')

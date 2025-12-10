@@ -67,17 +67,17 @@ if __name__ == "__main__":
     assert num_beams > 0
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1    
-    assert not output_name.endswith('.txt')
+    assert not output_name or not output_name.endswith('.txt')
 
     models, tokenizer, device = _prepare_for_merge(model_ids = model_ids,
                                                    max_length = max_length,
                                                    device_id = device_id)
     
     if classifier_paths:
-        sim_classes, classifier, classifier_tokenizer = _prepare_for_classifier_inference(paths = classifier_paths,
-                                                                                          device = device)
+        sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                    device = device)
     else:
-        sim_classes, classifier, classifier_tokenizer = None, None, None
+        sim_classes, classifier = None, None
 
     keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
     bleu = evaluate.load('bleu')
@@ -104,7 +104,6 @@ if __name__ == "__main__":
                                     tokenizer = tokenizer,
                                     sim_classes = sim_classes,
                                     classifier = classifier,
-                                    classifier_tokenizer = classifier_tokenizer,
                                     threshold = None,
                                     allow_no_conversion = False,
                                     max_length = max_length,
@@ -152,17 +151,18 @@ if __name__ == "__main__":
             max_l = max(len(words), len(words_label))
             scores['1-WER'].append(1 - distance / max_l)
 
-        with open(f'{output_name}_{i + 1}.txt',
-                  'w',
-                  encoding = 'utf-8') as f:
-            f.write(out_text)
+        if output_name:
+            with open(f'{output_name}_{i + 1}.txt',
+                      'w',
+                      encoding = 'utf-8') as f:
+                f.write(out_text)
 
         for key in keys:
             print(f'<{key}>')
             score = scores[key]
             out_text = ''.join(f'{s}\n' for s in score) + f'\n{np.average(score)}'
             print(out_text + '\n')
-            with open(f'{output_name}_{i + 1}_{key}.txt',
-                      'w',
-                      encoding = 'utf-8') as f:
-                f.write(out_text)
+            if output_name:
+                with open(f'{output_name}_{i + 1}_{key}.txt',
+                          'w') as f:
+                    f.write(out_text)

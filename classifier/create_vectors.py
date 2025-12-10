@@ -5,6 +5,7 @@ from _learn import LMDataset
 import os
 from _path import get_paths
 import pickle
+from sentence_transformers import SentenceTransformer
 from _str_with_space import str_with_space
 from time import perf_counter
 import torch
@@ -18,7 +19,6 @@ from transformers import (
 
 
 def _create_dataloader(paths: list[str],
-                       tokenizer,
                        #prob_cut: float,
                        #prob_target: float,
                        batch_size: int,
@@ -53,7 +53,7 @@ def _create_dataloader(paths: list[str],
     return DataLoader(data,
                       shuffle = False,
                       batch_size = batch_size,
-                      collate_fn = LMCLDataCollator(tokenizer = tokenizer,))
+                      collate_fn = LMCLDataCollator())
                                                     #prob_cut = prob_cut,
                                                     #prob_target = prob_target,
                                                     #rng = ))
@@ -85,8 +85,23 @@ def _infer_and_get_vectors(encoding,
 
 
 class LMCLDataCollator(LMDataCollator):
+    def __init__(self,
+                 prob_cut: float = 0,
+                 prob_target: float = 0,
+                 rng: torch.Generator = None) -> None:
+        assert prob_cut is not None and 0 <= prob_cut <= 1
+        assert prob_target is not None and 0 <= prob_target <= 1
+
+        self.prob_cut = prob_cut
+        self.prob_target = prob_target
+        self.rng = rng
+        
+        self.p_cut = torch.tensor([1 - prob_cut, prob_cut / 2, prob_cut / 4, prob_cut / 4])
+        self.p_target = torch.tensor([1 - prob_target, prob_target / 2, prob_target / 4, prob_target / 4])
+
+
     def __call__(self,
-                 examples):        
+                 examples) -> list[str]:
         prob_cut, prob_target, rng = self.prob_cut, self.prob_target, self.rng
 
         length = len(examples)
@@ -139,15 +154,13 @@ class LMCLDataCollator(LMDataCollator):
                 input_ids = ''.join(input_ids)
             inputs.append(input_ids)
 
-        ret = self.tokenizer(inputs,
-                             padding = True,
-                             return_tensors = 'pt')
-        return ret
+        return inputs
     
 
 
 def load_classifier(model_id: str,
-                    local_files_only: bool = False) -> tuple:
+                    device: str,
+                    local_files_only: bool = False):
     assert model_id
 
     if model_id in ('tohoku-nlp/bert-base-japanese-v3', 'tohoku-nlp/bert-base-japanese-char-v3'):
@@ -155,10 +168,15 @@ def load_classifier(model_id: str,
                                                           local_files_only = local_files_only)
         model = BertModel.from_pretrained(model_id,
                                           local_files_only = local_files_only)
+        model.eval().to(device)
+        model = (model, tokenizer)
+    elif model_id.startswith('cl-nagoya/ruri-'):
+        model = SentenceTransformer(model_id,
+                                    device = device)
     else:
         raise NotImplementedError(f'Not implemented model: {model_id}')
     
-    return model, tokenizer
+    return model
 
 
 
@@ -173,11 +191,11 @@ def _prepare_for_classify(df: list[str],
     print(paths)
 
     #load model
-    model, tokenizer = load_classifier(model_id = model_id,
-                                       local_files_only = local_only)
-    model.eval().to(device)
+    model = load_classifier(model_id = model_id,
+                            device = device,
+                            local_files_only = local_only)
     
-    return paths, model, tokenizer, device
+    return paths, model, device
     
 
 
@@ -241,12 +259,11 @@ if __name__ == '__main__':
 
     if any(x in required for x in VECTOR_ELEMENTS):
         #load model and tokenizer, and create dataloader
-        paths, model, tokenizer, device = _prepare_for_classify(df = df,
-                                                                model_id = model_id,
-                                                                device_id = device_id,
-                                                                local_only = local_only)
+        paths, model, device = _prepare_for_classify(df = df,
+                                                     model_id = model_id,
+                                                     device_id = device_id,
+                                                     local_only = local_only)
         dataloader = _create_dataloader(paths = paths,
-                                        tokenizer = tokenizer,
                                         #prob_cut = prob_cut,
                                         #prob_target = prob_target,
                                         batch_size = batch_size,
@@ -255,11 +272,22 @@ if __name__ == '__main__':
         #create vectors loop
         vectors = []
         with torch.no_grad():
-            for encoding in tqdm(dataloader):
-                new_vectors = _infer_and_get_vectors(encoding = encoding,
-                                                     model = model,
-                                                     device = device)['vectors']
-                vectors.extend(new_vectors)
+            if isinstance(model, tuple):
+                model_, tokenizer = model
+                for inputs in tqdm(dataloader):
+                    encoding = tokenizer(inputs,
+                                         padding = True,
+                                         return_tensors = 'pt')
+                    new_vectors = _infer_and_get_vectors(encoding = encoding,
+                                                         model = model_,
+                                                         device = device)['vectors']
+                    vectors.extend(new_vectors)
+            else: #SentenceTransformer
+                for inputs in tqdm(dataloader):
+                    new_vectors = model.encode(inputs,
+                                               convert_to_tensor = True)
+                    new_vectors = [x for x in new_vectors.to('cpu')]
+                    vectors.extend(new_vectors)
 
         #save vectors        
         vectors = torch.stack(vectors)

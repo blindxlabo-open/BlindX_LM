@@ -43,7 +43,6 @@ MERGE_TYPES_REQUIRE_CLASSIFIER = [t for t in MERGE_TYPES if 'CL' in t]
 
 def classify(text: str,
              model,
-             tokenizer,
              sim_classes: list[SimilarityFunction],
              device: str = None,
              return_time: bool = False,
@@ -52,18 +51,24 @@ def classify(text: str,
     if not skip_assertion:
         assert text is not None
         assert model
-        assert tokenizer
         assert sim_classes and all(sim_classes)
 
     device = device_None_process(device = device)
 
-    encoding = tokenizer(text,
-                         return_tensors = 'pt')
-    model.eval().to(device)
-    output = _infer_and_get_vectors(encoding = encoding,
-                                    model = model,
-                                    device = device)
-    vector = output['vectors'][0].unsqueeze(0)
+    if isinstance(model, tuple):
+        model_, tokenizer = model
+        encoding = tokenizer(text,
+                             return_tensors = 'pt')
+        model_.eval().to(device)
+        output = _infer_and_get_vectors(encoding = encoding,
+                                        model = model_,
+                                        device = device)
+        vector = output['vectors'][0].unsqueeze(0)
+    else: #SentenceTransformer
+        output = model.encode(text,
+                              convert_to_tensor = True,
+                              device = device)
+        vector = output.to('cpu').unsqueeze(0)
 
     sims = torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) #if sim_type is mean_vector, getting cos-sims AT ONE TIME will be better performance
     sims = (sims + 1) / 2
@@ -71,7 +76,7 @@ def classify(text: str,
         'similarities': sims,
     }
 
-    sims = torch.clamp(sims - 0.6, min = 1e-8)
+    #sims = torch.clamp(sims - 0.6, min = 1e-8)
     #sims = 1 - sims
     #sims /= sims.sum()
     #sims = 1 - sims
@@ -128,7 +133,6 @@ def generate_merge(text: str,
                    tokenizer,
                    sim_classes: list = None,
                    classifier = None,
-                   classifier_tokenizer = None,
                    threshold: float = None,
                    allow_no_conversion: bool = False,
                    decoder_input_ids: torch.LongTensor = None,
@@ -152,15 +156,14 @@ def generate_merge(text: str,
         if sim_classes:
             assert len(models) == len(sim_classes)
             assert classifier
-            assert classifier_tokenizer
             assert threshold is None or 0 <= threshold <= 1
-            assert max_length <= classifier_tokenizer.model_max_length
+            if isinstance(classifier, tuple):
+                assert max_length <= classifier[1].model_max_length
         assert num_beams and num_beams > 0
     
     if classifier:
         sims = classify(text = text,
                         model = classifier,
-                        tokenizer = classifier_tokenizer,
                         sim_classes = sim_classes,
                         device = device)['probs']
         
@@ -279,14 +282,14 @@ def generate_merge(text: str,
 
 
 def _prepare_for_classifier_inference(paths: list[str],
-                                      device: str) -> tuple: #sim_classes, classifier, classifier_tokenizer
+                                      device: str) -> tuple: #sim_classes, classifier
     sim_classes = []
         
     vector_dict = torch.load(paths[0],
                              map_location = 'cpu')
     model_id = vector_dict['model_id']
-    model, tokenizer = load_classifier(model_id = model_id)
-    model.eval().to(device)
+    model = load_classifier(model_id = model_id,
+                            device = device)
     sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
 
     for path in paths[1 : ]:
@@ -295,7 +298,7 @@ def _prepare_for_classifier_inference(paths: list[str],
         assert vector_dict['model_id'] == model_id
         sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
 
-    return sim_classes, model, tokenizer
+    return sim_classes, model
 
 
 
@@ -357,10 +360,10 @@ if __name__ == '__main__':
                                                    device_id = device_id)
     
     if classifier_paths:
-        sim_classes, classifier, classifier_tokenizer = _prepare_for_classifier_inference(paths = classifier_paths,
-                                                                                          device = device)
+        sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                    device = device)
     else:
-        sim_classes, classifier, classifier_tokenizer = None, None, None
+        sim_classes, classifier = None, None
 
     
     while True:
@@ -380,7 +383,6 @@ if __name__ == '__main__':
                                     tokenizer = tokenizer,
                                     sim_classes = sim_classes,
                                     classifier = classifier,
-                                    classifier_tokenizer = classifier_tokenizer,
                                     threshold = None,
                                     allow_no_conversion = False,
                                     decoder_input_ids = context_ids,

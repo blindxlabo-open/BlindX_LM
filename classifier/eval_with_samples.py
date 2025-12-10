@@ -52,12 +52,12 @@ if __name__ == "__main__":
     assert max_length and (max_length > 0 or max_length == -1)
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1
-    assert not output_name.endswith('.txt')
+    assert not output_name or not output_name.endswith('.txt')
 
     device = device_id_to_device(device_id = device_id)
 
-    sim_classes, classifier, classifier_tokenizer = _prepare_for_classifier_inference(paths = classifier_paths,
-                                                                                      device = device)
+    sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                device = device)
 
     keys = (['time'] if return_time else []) + ['Acc']
 
@@ -76,7 +76,6 @@ if __name__ == "__main__":
                           disable = not verbose):
             result = classify(text = input,
                               model = classifier,
-                              tokenizer = classifier_tokenizer,
                               sim_classes = sim_classes,
                               device = device,
                               return_time = return_time)
@@ -89,16 +88,17 @@ if __name__ == "__main__":
 
             scores['Acc'].append(int(sims.argmax() == label))
 
-        with open(f'{output_name}_{i + 1}.txt',
-                  'w') as f:
-            f.write(out_text)
+        if output_name:
+            with open(f'{output_name}_{i + 1}.txt',
+                      'w') as f:
+                f.write(out_text)
 
         for key in keys:
             print(f'<{key}>')
             score = scores[key]
             out_text = ''.join(f'{s}\n' for s in score) + f'\n{np.average(score)}'
             print(out_text + '\n')
-            with open(f'{output_name}_{i + 1}_{key}.txt',
-                      'w',
-                      encoding = 'utf-8') as f:
-                f.write(out_text)
+            if output_name:
+                with open(f'{output_name}_{i + 1}_{key}.txt',
+                          'w') as f:
+                    f.write(out_text)
