@@ -166,7 +166,7 @@ if __name__ == '__main__':
             else: #SentenceTransformer
                 for inputs in tqdm(dataloader):
                     vectors = model.encode(inputs,
-                                           convert_to_tensor = True)
+                                           convert_to_tensor = True).to('cpu')
 
                     for method, sim_class in methods.items():
                         scores = sim_class(vectors = vectors)

@@ -241,7 +241,8 @@ def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
     
     assert scores and len(scores) == length and all(score.ndim == 2 and score.shape[0] == len(seq) for seq, score in zip(seqs, scores))
     if classifier_probs is not None:
-        assert classifier_probs.shape == (length, )
+        assert classifier_probs.shape == (length, ) and (0 <= classifier_probs).all() and (classifier_probs <= 1).all()
+        classifier_probs = 1 - classifier_probs
     else:
         classifier_probs = torch.ones(length)
     

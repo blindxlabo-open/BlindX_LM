@@ -72,16 +72,15 @@ def classify(text: str,
 
     sims = torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) #if sim_type is mean_vector, getting cos-sims AT ONE TIME will be better performance
     sims = (sims + 1) / 2
-    result = {
-        'similarities': sims,
-    }
 
-    #sims = torch.clamp(sims - 0.6, min = 1e-8)
+    clip_threshold = 0.9
+    sims = torch.clamp(sims - clip_threshold, min = 0) / (1 - clip_threshold)
     #sims = 1 - sims
     #sims /= sims.sum()
     #sims = 1 - sims
-    probs = sims / sims.sum()
-    result['probs'] = probs
+    result = {
+        'similarities': torch.clamp(sims, min = 1e-12),
+    }
 
     if return_time:
         result['model_time'] = output['model_time']
@@ -165,7 +164,7 @@ def generate_merge(text: str,
         sims = classify(text = text,
                         model = classifier,
                         sim_classes = sim_classes,
-                        device = device)['probs']
+                        device = device)['similarities']
         
         used_indexes_ = sims.argsort(descending = True).numpy().tolist()
         used_indexes = used_indexes_[ : (sims >= threshold).sum()] if threshold is not None else used_indexes_
@@ -188,6 +187,25 @@ def generate_merge(text: str,
         classifier_probs = None
 
     all_texts, all_seqs, all_beam_lengths, all_scores, all_probs, all_model_times, all_process_times = [], [], [], [], [], [], []
+    if not used_indexes:
+        result.update({
+            'text': text,
+            'texts': all_texts,
+            'sequences': all_seqs,
+        })
+        if num_beams != 1:
+            result['beam_length'] = all_beam_lengths
+        if return_probs:
+            result['probs'] = all_probs
+        if return_time:
+            result.update({
+                'model_time': all_model_times,
+                'process_time': all_process_times,
+                'all_process_time': perf_counter() - start,
+            })
+
+        return result
+
     decoder_input_str = tokenizer.decode(decoder_input_ids[0],
                                          skip_special_tokens = True) if decoder_input_ids is not None else ''
     require_scores = merge_type in MERGE_TYPES_BY_ALGORITHM[4] + MERGE_TYPES_BY_ALGORITHM[5]

@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+from collections import defaultdict
 from .demo_merge import (
     generate_merge,
     MERGE_TYPES,
@@ -13,6 +14,7 @@ from merge.distance import levenshtein_with_css
 import numpy as np
 import os
 import pandas as pd
+from scipy import stats
 from tqdm import tqdm
 
 
@@ -27,6 +29,8 @@ if __name__ == "__main__":
     parser.add_argument('model', type=str, nargs='+')
     parser.add_argument('--classifier', type=str, nargs='+', default=None)
     parser.add_argument('--input', '-i', type=str, nargs='+', required=True, help='Give pairs of [excel file path, sheet name]')
+    parser.add_argument('--alpha', type=float, default=0.05)
+    parser.add_argument('--bootstrap_times', type=int, default=1000)
     parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--num_beams', type=int, default=1)
     parser.add_argument('--device_id', type=int, default=None)
@@ -34,6 +38,7 @@ if __name__ == "__main__":
     #parser.add_argument('--bf16', action='store_true')
     #parser.add_argument('--tf32', action='store_true')
     parser.add_argument('--output', '-o', type=str, default='output')
+    parser.add_argument('--random_seed', type=int, default=None)
     parser.add_argument('--time', '-t', action='store_true', help='print processing time')
     parser.add_argument('--verbose', type=int, default=1)
 
@@ -42,6 +47,8 @@ if __name__ == "__main__":
     model_ids = args.model
     classifier_paths = args.classifier
     input_paths_and_sheets = args.input
+    alpha = args.alpha
+    bootstrap_times = args.bootstrap_times
     max_length = args.max_length
     num_beams = args.num_beams
     device_id = args.device_id
@@ -49,6 +56,7 @@ if __name__ == "__main__":
     #bf16 = args.bf16
     #tf32 = args.tf32
     output_name = args.output
+    random_seed = args.random_seed
     return_time = args.time
     verbose = args.verbose
     
@@ -63,11 +71,14 @@ if __name__ == "__main__":
     for path in input_paths:
         assert os.path.exists(path), f'Input file is not found. Check path and try again: {path}'
     assert all(sheet in SHEET_NAMES for sheet in input_sheets)
+    assert 0 < alpha < 1
+    assert bootstrap_times >= 0
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1    
     assert not output_name or not output_name.endswith('.txt')
+    assert random_seed is None or random_seed >= 0
 
     models, tokenizer, device = _prepare_for_merge(model_ids = model_ids,
                                                    max_length = max_length,
@@ -95,7 +106,7 @@ if __name__ == "__main__":
         del data
         assert len(inputs) == len(labels), f'number of inputs and labels must be the same: {len(inputs)}, {len(labels)}'
 
-        out_text, scores = '', {key: [] for key in keys}
+        texts, labels_, times = [], [], []
         for input, label in tqdm(list(zip(inputs, labels)),
                                  disable = not verbose):
             result = generate_merge(text = input,
@@ -112,56 +123,170 @@ if __name__ == "__main__":
                                     return_time = return_time)
             
             text = result['text']
-            out_text += ('\n' if out_text else '') + text
+            texts.append(text)
 
             if return_time:
-                scores['time'].append(result['all_process_time'])
+                times.append(result['all_process_time'])
 
             label = tokenizer.decode(tokenizer.encode(label),
                                      skip_special_tokens = True)
-            
-            #1-CER
-            distance, _ = levenshtein_with_css(a = text,
-                                               b = label)
-            max_l = max(len(text), len(label))
-            scores['1-CER'].append(1 - distance / max_l)
-
-            #Acc
-            scores['Acc'].append(int(text == label))
-
-            #BLEU
-            try:
-                score = bleu.compute(predictions = [text],
-                                     references = [label],
-                                     tokenizer = list)
-                score = score['bleu']
-            except ZeroDivisionError:
-                score = 0
-            scores['BLEU'].append(score)
-
-            #1-WER
-            _, words, _ = get_pair_split(text = text,
-                                         tagger = tagger,
-                                         fix = [])
-            _, words_label, _ = get_pair_split(text = label,
-                                               tagger = tagger,
-                                               fix = [])
-            distance, _ = levenshtein_with_css(a = words,
-                                               b = words_label)
-            max_l = max(len(words), len(words_label))
-            scores['1-WER'].append(1 - distance / max_l)
+            labels_.append(label)
 
         if output_name:
             with open(f'{output_name}_{i + 1}.txt',
                       'w',
                       encoding = 'utf-8') as f:
-                f.write(out_text)
+                f.write('\n'.join(texts))
+        
+        N = len(texts)
+        if bootstrap_times:
+            rng = np.random.default_rng(random_seed)
+
+            bootstrap_indices = []
+            for _ in range(bootstrap_times):
+                indices = rng.integers(N,
+                                       size = (N, ))
+                bootstrap_indices.append(indices)
 
         for key in keys:
             print(f'<{key}>')
-            score = scores[key]
-            out_text = ''.join(f'{s}\n' for s in score) + f'\n{np.average(score)}'
-            print(out_text + '\n')
+
+            #1-CER
+            if key == '1-CER':
+                distances, lengths = [], []
+                for text, label in zip(texts, labels_):
+                    distance, _ = levenshtein_with_css(a = text,
+                                                       b = label)
+                    distances.append(distance)
+                    lengths.append(len(label))
+
+                scores = [1 - distance / l for distance, l in zip(distances, lengths)]
+                mean = 1 - sum(distances) / sum(lengths)
+
+                if bootstrap_times:
+                    scores_ = []
+                    for indices in bootstrap_indices:
+                        ds, ls = [distances[i] for i in indices], [lengths[i] for i in indices]
+                        scores_.append(1 - sum(ds) / sum(ls))
+
+                    se = np.std(scores_,
+                                ddof = 1)
+                    interval = stats.t.ppf(1 - alpha / 2,
+                                           df = bootstrap_times - 1) * se
+                    interval_low = np.percentile(scores_,
+                                                 100 * (alpha / 2))
+                    interval_high = np.percentile(scores_,
+                                                  100 * (1 - alpha / 2))
+                else:
+                    interval, interval_low, interval_high = '', '', ''
+            
+            #Acc
+            elif key == 'Acc':
+                scores = [int(text == label) for text, label in zip(texts, labels_)]
+                mean = sum(scores) / N
+                interval = stats.t.ppf(1 - alpha / 2,
+                                       df = N - 1) * np.sqrt(mean * (1 - mean) / N)
+
+                if bootstrap_times:
+                    scores_ = []
+                    for indices in bootstrap_indices:
+                        ts, ls = [texts[i] for i in indices], [labels_[i] for i in indices]
+                        scores_.append(sum(int(t == l) for t, l in zip(ts, ls)) / N)
+
+                    se = np.std(scores_,
+                                ddof = 1)
+                    interval_ = stats.t.ppf(1 - alpha / 2,
+                                            df = bootstrap_times - 1) * se
+                    interval = f'{interval}\n{interval_}'
+                    interval_low = np.percentile(scores_,
+                                                 100 * (alpha / 2))
+                    interval_high = np.percentile(scores_,
+                                                  100 * (1 - alpha / 2))
+                else:
+                    interval_low, interval_high = '', ''
+            
+            #BLEU
+            elif key == 'BLEU':
+                scores = []
+                for text, label in zip(texts, labels_):
+                    try:
+                        score = bleu.compute(predictions = [text],
+                                             references = [label],
+                                             tokenizer = list)['bleu']
+                    except ZeroDivisionError:
+                        score = 0
+                    scores.append(score)
+
+                try:
+                    mean = bleu.compute(predictions = texts,
+                                        references = labels_,
+                                        tokenizer = list)['bleu']
+                except ZeroDivisionError:
+                    mean = 0
+
+                if bootstrap_times:
+                    rng = np.random.default_rng(random_seed)
+
+                    scores_ = []
+                    for indices in tqdm(bootstrap_indices,
+                                        disable = not verbose):
+                        ts, ls = [texts[i] for i in indices], [labels_[i] for i in indices]
+                        try:
+                            score = bleu.compute(predictions = ts,
+                                                 references = ls,
+                                                 tokenizer = list)['bleu']
+                        except ZeroDivisionError:
+                            score = 0
+                        scores_.append(score)
+
+                    se = np.std(scores_,
+                                ddof = 1)
+                    interval = stats.t.ppf(1 - alpha / 2,
+                                           df = bootstrap_times - 1) * se
+                    interval_low = np.percentile(scores_,
+                                                 100 * (alpha / 2))
+                    interval_high = np.percentile(scores_,
+                                                  100 * (1 - alpha / 2))
+                else:
+                    interval, interval_low, interval_high = '', '', ''
+
+            #1-WER
+            elif key == '1-WER':
+                distances, lengths = [], []
+                for text, label in zip(texts, labels_):
+                    _, words, _ = get_pair_split(text = text,
+                                                 tagger = tagger,
+                                                 fix = [])
+                    _, words_label, _ = get_pair_split(text = label,
+                                                       tagger = tagger,
+                                                       fix = [])
+                    distance, _ = levenshtein_with_css(a = words,
+                                                       b = words_label)
+                    distances.append(distance)
+                    lengths.append(len(words_label))
+
+                scores = [1 - distance / l for distance, l in zip(distances, lengths)]
+                mean = 1 - sum(distances) / sum(lengths)
+
+                if bootstrap_times:
+                    scores_ = []
+                    for indices in bootstrap_indices:
+                        ds, ls = [distances[i] for i in indices], [lengths[i] for i in indices]
+                        scores_.append(1 - sum(ds) / sum(ls))
+
+                    se = np.std(scores_,
+                                ddof = 1)
+                    interval = stats.t.ppf(1 - alpha / 2,
+                                           df = bootstrap_times - 1) * se
+                    interval_low = np.percentile(scores_,
+                                                 100 * (alpha / 2))
+                    interval_high = np.percentile(scores_,
+                                                  100 * (1 - alpha / 2))
+                else:
+                    interval, interval_low, interval_high = '', '', ''
+
+            out_text = ''.join(f'{s}\n' for s in scores) + f'\n{mean}\n{interval}\n{interval_high}\n{interval_low}'
+            print(f'\r{out_text}\n')
             if output_name:
                 with open(f'{output_name}_{i + 1}_{key}.txt',
                           'w') as f:
