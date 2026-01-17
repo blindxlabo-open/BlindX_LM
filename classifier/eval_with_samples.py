@@ -1,10 +1,11 @@
 from argparse import ArgumentParser
+from classifier.eval_vectors import SIMILARITY_TYPES
 from _device import device_id_to_device
-from kana2kanji.demo_merge import classify
-from kana2kanji.eval_samples import (
+from kana2kanji.demo_merge import (
+    classify,
     _prepare_for_classifier_inference,
-    SHEET_NAMES,
 )
+from kana2kanji.eval_samples import SHEET_NAMES
 import numpy as np
 import os
 import pandas as pd
@@ -18,6 +19,7 @@ if __name__ == "__main__":
     parser.add_argument('--input', '-i', type=str, nargs='+', required=True, help='Give pairs of [excel file path, sheet name]')
     parser.add_argument('--label', '-l', type=int, nargs='+', required=True)
     parser.add_argument('--max_length', type=int, default=256)
+    parser.add_argument('--sim_type', type=str, choices=SIMILARITY_TYPES, default=SIMILARITY_TYPES[0])
     parser.add_argument('--device_id', type=int, default=None)
     #parser.add_argument('--fp16', action='store_true')
     #parser.add_argument('--bf16', action='store_true')
@@ -31,6 +33,7 @@ if __name__ == "__main__":
     input_paths_and_sheets = args.input
     classify_labels = args.label
     max_length = args.max_length
+    sim_type = args.sim_type
     device_id = args.device_id
     #fp16 = args.fp16
     #bf16 = args.bf16
@@ -57,6 +60,7 @@ if __name__ == "__main__":
     device = device_id_to_device(device_id = device_id)
 
     sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                sim_type = sim_type,
                                                                 device = device)
 
     keys = (['time'] if return_time else []) + ['Acc']

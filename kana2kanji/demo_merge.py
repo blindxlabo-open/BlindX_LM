@@ -6,6 +6,7 @@ from classifier.create_vectors import (
 from classifier.eval_vectors import (
     SimilarityFunction,
     Similarity_MeanVector,
+    SIMILARITY_TYPES,
 )
 from .demo import (
     generate,
@@ -70,14 +71,21 @@ def classify(text: str,
                               device = device)
         vector = output.to('cpu').unsqueeze(0)
 
-    sims = torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) #if sim_type is mean_vector, getting cos-sims AT ONE TIME will be better performance
-    sims = (sims + 1) / 2
+    sims = torch.tensor([sim_class(vectors = vector)[0] for sim_class in sim_classes]) #if vector_element is mean_vector, getting cos-sims AT ONE TIME will be better performance
+    if sim_classes[0].sim_type == SIMILARITY_TYPES[0]:
+        sims = (sims + 1) / 2
 
-    clip_threshold = 0.9
-    sims = torch.clamp(sims - clip_threshold, min = 0) / (1 - clip_threshold)
-    #sims = 1 - sims
-    #sims /= sims.sum()
-    #sims = 1 - sims
+        clip_threshold = 0
+        sims = torch.clamp(sims - clip_threshold, min = 0) / (1 - clip_threshold)
+        #sims = 1 - sims
+        #sims /= sims.sum()
+        #sims = 1 - sims
+    else:
+        sims_ = torch.exp(-sims)
+        sims_ /= sims_.sum()
+        #print(sims, sims_)
+        sims = sims_
+
     result = {
         'similarities': torch.clamp(sims, min = 1e-12),
     }
@@ -155,7 +163,7 @@ def generate_merge(text: str,
         if sim_classes:
             assert len(models) == len(sim_classes)
             assert classifier
-            assert threshold is None or 0 <= threshold <= 1
+            assert threshold is None or 0 <= threshold < 1
             if isinstance(classifier, tuple):
                 assert max_length <= classifier[1].model_max_length
         assert num_beams and num_beams > 0
@@ -171,11 +179,12 @@ def generate_merge(text: str,
         if not used_indexes and not allow_no_conversion:
             used_indexes = used_indexes_[ : 1]
     
-        if merge_type in MERGE_TYPES_BY_ALGORITHM[0] and len(used_indexes) >= 2:
+        if merge_type in MERGE_TYPES_BY_ALGORITHM[0]:
             used_indexes = used_indexes[ : 1]
             merge_type = MERGE_TYPES_BY_ALGORITHM[1][0]
 
         classifier_probs = sims[used_indexes]
+        #classifier_probs = torch.clamp((classifier_probs - threshold) / (1 - threshold) if threshold is not None else classifier_probs, min = 1e-12)
     else:
         classifier_probs, used_indexes = None, list(range(len(models)))
 
@@ -188,8 +197,11 @@ def generate_merge(text: str,
 
     all_texts, all_seqs, all_beam_lengths, all_scores, all_probs, all_model_times, all_process_times = [], [], [], [], [], [], []
     if not used_indexes:
+        #print(tokenizer.encode(text))
+        #print(tokenizer.convert_ids_to_tokens(tokenizer.encode(text)))
         result.update({
-            'text': text,
+            'text': tokenizer.decode((decoder_input_ids[0].numpy().tolist() if decoder_input_ids is not None else []) + tokenizer.encode(text),
+                                     skip_special_tokens = True),
             'texts': all_texts,
             'sequences': all_seqs,
         })
@@ -300,6 +312,7 @@ def generate_merge(text: str,
 
 
 def _prepare_for_classifier_inference(paths: list[str],
+                                      sim_type: str,
                                       device: str) -> tuple: #sim_classes, classifier
     sim_classes = []
         
@@ -308,13 +321,15 @@ def _prepare_for_classifier_inference(paths: list[str],
     model_id = vector_dict['model_id']
     model = load_classifier(model_id = model_id,
                             device = device)
-    sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+    sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector'],
+                                             sim_type = sim_type))
 
     for path in paths[1 : ]:
         vector_dict = torch.load(path,
                                  map_location = 'cpu')
-        assert vector_dict['model_id'] == model_id
-        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector']))
+        assert vector_dict['model_id'] == model_id, f'model_id should be {model_id}({paths[0]}), but found {vector_dict["model_id"]}({path})'
+        sim_classes.append(Similarity_MeanVector(mean_vector = vector_dict['mean_vector'],
+                                                 sim_type = sim_type))
 
     return sim_classes, model
 
@@ -327,6 +342,9 @@ if __name__ == '__main__':
     parser.add_argument('--classifier', type=str, nargs='+', default=None)
     parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--num_beams', type=int, default=1)
+    parser.add_argument('--threshold', type=float, default=None)
+    parser.add_argument('--allow_no_conversion', action='store_true')
+    parser.add_argument('--sim_type', type=str, choices=SIMILARITY_TYPES, default=SIMILARITY_TYPES[0])
     parser.add_argument('--context', '-c', action='store_true')
     parser.add_argument('--device_id', type=int, default=None)
     #parser.add_argument('--fp16', action='store_true')
@@ -345,6 +363,9 @@ if __name__ == '__main__':
     classifier_paths = args.classifier
     max_length = args.max_length
     num_beams = args.num_beams
+    threshold = args.threshold
+    allow_no_conversion = args.allow_no_conversion
+    sim_type = args.sim_type
     context = args.context
     device_id = args.device_id
     #fp16 = args.fp16
@@ -365,6 +386,7 @@ if __name__ == '__main__':
         assert all(path.endswith('.pt') for path in classifier_paths)
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
+    assert threshold is None or 0 <= threshold < 1
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1
     if names:
@@ -379,6 +401,7 @@ if __name__ == '__main__':
     
     if classifier_paths:
         sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                    sim_type = sim_type,
                                                                     device = device)
     else:
         sim_classes, classifier = None, None
@@ -401,8 +424,8 @@ if __name__ == '__main__':
                                     tokenizer = tokenizer,
                                     sim_classes = sim_classes,
                                     classifier = classifier,
-                                    threshold = None,
-                                    allow_no_conversion = False,
+                                    threshold = threshold,
+                                    allow_no_conversion = allow_no_conversion,
                                     decoder_input_ids = context_ids,
                                     max_length = max_length,
                                     num_beams = num_beams,

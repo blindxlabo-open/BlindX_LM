@@ -1,5 +1,5 @@
 from argparse import ArgumentParser
-from collections import defaultdict
+from classifier.eval_vectors import SIMILARITY_TYPES
 from .demo_merge import (
     generate_merge,
     MERGE_TYPES,
@@ -33,6 +33,9 @@ if __name__ == "__main__":
     parser.add_argument('--bootstrap_times', type=int, default=1000)
     parser.add_argument('--max_length', type=int, default=256)
     parser.add_argument('--num_beams', type=int, default=1)
+    parser.add_argument('--threshold', type=float, default=None)
+    parser.add_argument('--allow_no_conversion', action='store_true')
+    parser.add_argument('--sim_type', type=str, choices=SIMILARITY_TYPES, default=SIMILARITY_TYPES[0])
     parser.add_argument('--device_id', type=int, default=None)
     #parser.add_argument('--fp16', action='store_true')
     #parser.add_argument('--bf16', action='store_true')
@@ -51,6 +54,9 @@ if __name__ == "__main__":
     bootstrap_times = args.bootstrap_times
     max_length = args.max_length
     num_beams = args.num_beams
+    threshold = args.threshold
+    allow_no_conversion = args.allow_no_conversion
+    sim_type = args.sim_type
     device_id = args.device_id
     #fp16 = args.fp16
     #bf16 = args.bf16
@@ -75,6 +81,7 @@ if __name__ == "__main__":
     assert bootstrap_times >= 0
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
+    assert threshold is None or 0 <= threshold < 1
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1    
     assert not output_name or not output_name.endswith('.txt')
@@ -86,11 +93,12 @@ if __name__ == "__main__":
     
     if classifier_paths:
         sim_classes, classifier = _prepare_for_classifier_inference(paths = classifier_paths,
+                                                                    sim_type = sim_type,
                                                                     device = device)
     else:
         sim_classes, classifier = None, None
 
-    keys = (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
+    keys = (['count'] if threshold is not None else []) + (['time'] if return_time else []) + ['1-CER', 'Acc', 'BLEU', '1-WER']
     bleu = evaluate.load('bleu')
     tagger = Tagger('-d ../../Python/BlindX/neologd')
 
@@ -106,7 +114,7 @@ if __name__ == "__main__":
         del data
         assert len(inputs) == len(labels), f'number of inputs and labels must be the same: {len(inputs)}, {len(labels)}'
 
-        texts, labels_, times = [], [], []
+        texts, labels_, counts, times = [], [], [], []
         for input, label in tqdm(list(zip(inputs, labels)),
                                  disable = not verbose):
             result = generate_merge(text = input,
@@ -115,8 +123,8 @@ if __name__ == "__main__":
                                     tokenizer = tokenizer,
                                     sim_classes = sim_classes,
                                     classifier = classifier,
-                                    threshold = None,
-                                    allow_no_conversion = False,
+                                    threshold = threshold,
+                                    allow_no_conversion = allow_no_conversion,
                                     max_length = max_length,
                                     num_beams = num_beams,
                                     device = device,
@@ -125,6 +133,8 @@ if __name__ == "__main__":
             text = result['text']
             texts.append(text)
 
+            if threshold is not None:
+                counts.append(len(result['used_indexes']))
             if return_time:
                 times.append(result['all_process_time'])
 
@@ -177,8 +187,9 @@ if __name__ == "__main__":
                                                  100 * (alpha / 2))
                     interval_high = np.percentile(scores_,
                                                   100 * (1 - alpha / 2))
+                    info = f'\n{interval}\n{max(scores_)}\n{interval_high}\n{interval_low}\n{min(scores_)}'
                 else:
-                    interval, interval_low, interval_high = '', '', ''
+                    info = ''
             
             #Acc
             elif key == 'Acc':
@@ -197,13 +208,13 @@ if __name__ == "__main__":
                                 ddof = 1)
                     interval_ = stats.t.ppf(1 - alpha / 2,
                                             df = bootstrap_times - 1) * se
-                    interval = f'{interval}\n{interval_}'
                     interval_low = np.percentile(scores_,
                                                  100 * (alpha / 2))
                     interval_high = np.percentile(scores_,
                                                   100 * (1 - alpha / 2))
+                    info = f'\n{interval}\n{interval_}\n{max(scores_)}\n{interval_high}\n{interval_low}\n{min(scores_)}'
                 else:
-                    interval_low, interval_high = '', ''
+                    info = f'\n{interval}'
             
             #BLEU
             elif key == 'BLEU':
@@ -247,8 +258,9 @@ if __name__ == "__main__":
                                                  100 * (alpha / 2))
                     interval_high = np.percentile(scores_,
                                                   100 * (1 - alpha / 2))
+                    info = f'\n{interval}\n{max(scores_)}\n{interval_high}\n{interval_low}\n{min(scores_)}'
                 else:
-                    interval, interval_low, interval_high = '', '', ''
+                    info = ''
 
             #1-WER
             elif key == '1-WER':
@@ -282,10 +294,17 @@ if __name__ == "__main__":
                                                  100 * (alpha / 2))
                     interval_high = np.percentile(scores_,
                                                   100 * (1 - alpha / 2))
+                    info = f'\n{interval}\n{max(scores_)}\n{interval_high}\n{interval_low}\n{min(scores_)}'
                 else:
-                    interval, interval_low, interval_high = '', '', ''
+                    info = ''
+            
+            elif key == 'count' and threshold is not None:
+                mean, info = sum(counts) / N, ''
+            
+            elif key == 'time' and return_time:
+                mean, info = sum(times) / N, ''
 
-            out_text = ''.join(f'{s}\n' for s in scores) + f'\n{mean}\n{interval}\n{interval_high}\n{interval_low}'
+            out_text = ''.join(f'{s}\n' for s in scores) + f'\n{mean}{info}'
             print(f'\r{out_text}\n')
             if output_name:
                 with open(f'{output_name}_{i + 1}_{key}.txt',

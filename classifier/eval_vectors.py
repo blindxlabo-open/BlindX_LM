@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 
 DEFAULT_MODEL_ID = 'tohoku-nlp/bert-base-japanese-v3'
+SIMILARITY_TYPES = ('cos', 'l2')
 
 
 
@@ -25,57 +26,41 @@ class SimilarityFunction:
     def __call__(self,
                  vectors: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
-    
 
-
-class Similarity_Vectors(SimilarityFunction):
-    def __init__(self,
-                 vectors: torch.Tensor,
-                 description: str = '') -> None:
-        super().__init__(description = description)
-
-        assert vectors.ndim == 2
-
-        self.vectors_t = vectors.T
-        self.vectors_norm_t = torch.linalg.norm(vectors,
-                                                dim = 1).reshape(1, -1)
-
-
-    def __call__(self,
-                 vectors: torch.Tensor) -> torch.Tensor:
-        product = torch.matmul(vectors, self.vectors_t)
-
-        vectors_norm = torch.linalg.norm(vectors,
-                                         dim = 1).reshape(-1, 1)
-        norms = torch.matmul(vectors_norm, self.vectors_norm_t)
-
-        matrix = product / norms
-        scores = matrix.max(dim = 1).values
-        return scores
-    
 
 
 class Similarity_MeanVector(SimilarityFunction):
     def __init__(self,
                  mean_vector: torch.Tensor,
+                 sim_type: str = SIMILARITY_TYPES[0],
                  description: str = '') -> None:
         super().__init__(description = description)
 
         assert mean_vector.ndim == 1
+        assert sim_type in SIMILARITY_TYPES
 
-        self.mean_vector_t = mean_vector.reshape(-1, 1)
-        self.mean_vector_norm = torch.linalg.norm(mean_vector)
+        self.sim_type = sim_type
+        if sim_type == SIMILARITY_TYPES[0]:
+            self.mean_vector_t = mean_vector.reshape(-1, 1)
+            self.mean_vector_norm = torch.linalg.norm(mean_vector)
+        else:
+            self.mean_vector = mean_vector
 
 
     def __call__(self,
                  vectors: torch.Tensor) -> torch.Tensor:
-        product = torch.matmul(vectors, self.mean_vector_t).squeeze(1)
+        if self.sim_type == SIMILARITY_TYPES[0]:
+            product = torch.matmul(vectors, self.mean_vector_t).squeeze(1)
 
-        vectors_norm = torch.linalg.norm(vectors,
-                                         dim = 1)
-        norms = vectors_norm * self.mean_vector_norm
+            vectors_norm = torch.linalg.norm(vectors,
+                                             dim = 1)
+            norms = vectors_norm * self.mean_vector_norm
 
-        scores = product / norms
+            scores = product / norms
+        else:
+            scores = torch.norm(vectors - self.mean_vector,
+                                dim = 1)
+
         return scores
 
 
@@ -85,6 +70,7 @@ if __name__ == '__main__':
     parser.add_argument('path', type=str)
     parser.add_argument('df', nargs='+', type=str)
     parser.add_argument('--model', '-m', type=str, default=DEFAULT_MODEL_ID)
+    parser.add_argument('--sim_type', type=str, choices=SIMILARITY_TYPES, default=SIMILARITY_TYPES[0])
     #parser.add_argument('--prob_cut', type=float, default=0, help='When not 0, some samples will be cut to learn simultaneous convertion.')
     #parser.add_argument('--prob_target', type=float, default=0, help='When not 0, some samples will be used for context learning.')
     parser.add_argument('--batch_size', '-b', type=int, default=1)
@@ -97,6 +83,7 @@ if __name__ == '__main__':
     vectorpath = args.path
     df = args.df
     model_id = args.model
+    sim_type = args.sim_type
     #prob_cut = args.prob_cut
     #prob_target = args.prob_target
     batch_size = args.batch_size
@@ -127,9 +114,10 @@ if __name__ == '__main__':
         key = 'mean_vector'
         assert key in vector_dict, f'"{key}" not found in the vector file.'
         methods['mean_vector'] = Similarity_MeanVector(mean_vector = vector_dict[key],
-                                                       description = 'cos-similarity with mean vector')
+                                                       sim_type = sim_type,
+                                                       description = f'{"cosine similarity" if sim_type == SIMILARITY_TYPES[0] else "L2 norm(euclidean distance)"} with mean vector')
     print(f'Methods which will be used: {eval_type}')
-    
+
     #load model and tokenizer
     paths, model, device = _prepare_for_classify(df = df,
                                                  model_id = model_id,
