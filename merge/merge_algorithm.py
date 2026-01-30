@@ -51,14 +51,14 @@ def _get_j1_and_j2(i1: int,
             j1 = k + i1 - i
             break
     if j1 is None:
-        assert i1 == corrs[-1][1]
+        assert i1 == corrs[-1][1], f'{i1} {i2} {corrs}'
         j1 = corrs[-1][3]
     for i, j, k, l in corrs:
         if i <= i2 < j or (i1 != i2 and i == i2 == j):
             j2 = k + i2 - i
             break
     if j2 is None:
-        assert i2 == corrs[-1][1]
+        assert i2 == corrs[-1][1], f'{i1} {i2} {corrs}'
         j2 = corrs[-1][3]
     return j1, j2    
 
@@ -242,7 +242,8 @@ def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
     assert scores and len(scores) == length and all(score.ndim == 2 and score.shape[0] == len(seq) for seq, score in zip(seqs, scores))
     if classifier_probs is not None:
         assert classifier_probs.shape == (length, ) and (0 <= classifier_probs).all() and (classifier_probs <= 1).all()
-        classifier_probs = 1 - classifier_probs
+        classifier_probs = torch.clamp(1 - classifier_probs,
+                                       min = 1e-12)
     else:
         classifier_probs = torch.ones(length)
     
@@ -292,7 +293,9 @@ def merge_algorithm5(seqs: list[list[str]] | tuple[list[str]],
     
     assert scores and len(scores) == length and all(score.ndim == 2 and score.shape[0] == len(seq) for seq, score in zip(seqs, scores))
     if classifier_probs is not None:
-        assert classifier_probs.shape == (length, )
+        assert classifier_probs.shape == (length, ) and (0 <= classifier_probs).all() and (classifier_probs <= 1).all()
+        classifier_probs = torch.clamp(1 - classifier_probs,
+                                       min = 1e-12)
     else:
         classifier_probs = torch.ones(length)
     

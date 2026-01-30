@@ -81,7 +81,7 @@ if __name__ == "__main__":
     assert bootstrap_times >= 0
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
-    assert threshold is None or 0 <= threshold < 1
+    assert threshold is None or 0 <= threshold <= 1
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1    
     assert not output_name or not output_name.endswith('.txt')
@@ -299,10 +299,10 @@ if __name__ == "__main__":
                     info = ''
             
             elif key == 'count' and threshold is not None:
-                mean, info = sum(counts) / N, ''
+                scores, mean, info = counts, sum(counts) / N, ''
             
             elif key == 'time' and return_time:
-                mean, info = sum(times) / N, ''
+                scores, mean, info = times, sum(times) / N, ''
 
             out_text = ''.join(f'{s}\n' for s in scores) + f'\n{mean}{info}'
             print(f'\r{out_text}\n')

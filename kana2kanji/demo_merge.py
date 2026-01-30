@@ -75,16 +75,15 @@ def classify(text: str,
     if sim_classes[0].sim_type == SIMILARITY_TYPES[0]:
         sims = (sims + 1) / 2
 
-        clip_threshold = 0
-        sims = torch.clamp(sims - clip_threshold, min = 0) / (1 - clip_threshold)
-        #sims = 1 - sims
+        clip_threshold = 0.9
+        sims = torch.clamp((sims - clip_threshold) / (1 - clip_threshold),
+                           min = 0)
         #sims /= sims.sum()
-        #sims = 1 - sims
+        sims /= sims.max()
     else:
-        sims_ = torch.exp(-sims)
-        sims_ /= sims_.sum()
-        #print(sims, sims_)
-        sims = sims_
+        sims = torch.exp(-sims)
+        #sims /= sims.sum()
+        #sims /= sims.max()
 
     result = {
         'similarities': torch.clamp(sims, min = 1e-12),
@@ -163,7 +162,7 @@ def generate_merge(text: str,
         if sim_classes:
             assert len(models) == len(sim_classes)
             assert classifier
-            assert threshold is None or 0 <= threshold < 1
+            assert threshold is None or 0 <= threshold <= 1
             if isinstance(classifier, tuple):
                 assert max_length <= classifier[1].model_max_length
         assert num_beams and num_beams > 0
@@ -386,7 +385,7 @@ if __name__ == '__main__':
         assert all(path.endswith('.pt') for path in classifier_paths)
     assert max_length and (max_length > 0 or max_length == -1)
     assert num_beams > 0
-    assert threshold is None or 0 <= threshold < 1
+    assert threshold is None or 0 <= threshold <= 1
     assert device_id is None or device_id >= -1
     #assert sum([fp16, bf16]) <= 1
     if names:
