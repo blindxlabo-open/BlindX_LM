@@ -163,7 +163,7 @@ def load_classifier(model_id: str,
                     local_files_only: bool = False):
     assert model_id
 
-    if model_id in ('tohoku-nlp/bert-base-japanese-v3', 'tohoku-nlp/bert-base-japanese-char-v3'):
+    if model_id in ('tohoku-nlp/bert-base-japanese-v3', 'tohoku-nlp/bert-base-japanese-char-v3', 'sonoisa/sentence-bert-base-ja-mean-tokens-v2'):
         tokenizer = BertJapaneseTokenizer.from_pretrained(model_id,
                                                           local_files_only = local_files_only)
         model = BertModel.from_pretrained(model_id,
