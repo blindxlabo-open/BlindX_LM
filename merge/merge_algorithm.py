@@ -269,7 +269,7 @@ def merge_algorithm4(seqs: list[list[str]] | tuple[list[str]],
             if value < best_value:
                 best, best_value = cand, value
             cand = ''.join(cand)
-            dic[cand] = max(dic[cand], value)
+            dic[cand] = min(dic[cand], value)
             
         result = result[ : i1] + best + result[i2 : ]
         if debug:

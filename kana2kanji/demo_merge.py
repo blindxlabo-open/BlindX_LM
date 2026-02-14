@@ -78,7 +78,7 @@ def classify(text: str,
         clip_threshold = 0.9
         sims = torch.clamp((sims - clip_threshold) / (1 - clip_threshold),
                            min = 0)
-        #sims /= sims.sum()
+        #sims += 1 - sims.max()
         sims /= sims.max()
     else:
         sims = torch.exp(-sims)
