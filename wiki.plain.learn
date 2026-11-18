@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+
+data=${BLINDX_PLAIN_DATA:-datasets/wiki/wikicirrus250901_plain_v1}
+working=${BLINDX_PLAIN_RUNS:-runs/wikiPlainV1_e1}
+epochs=${BLINDX_PLAIN_EPOCHS:-30}
+
+exec "${BLINDX_PYTHON:-.venv/bin/python}" -m kana2kanji.learn \
+    --train_df "$data/train" --test_df "$data/val" \
+    --group_by_length --local_only --bf16 --tf32 \
+    --random_seed 70 --device_id 0 --working_dir "$working" --lr_decay_ratio 0.95 \
+    wikiPlainV1 "$epochs" 16 1e-5

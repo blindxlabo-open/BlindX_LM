@@ -2,6 +2,8 @@
 *.pyc
 create_data_mywork.ipynb
 /datasets
+/.venv/
+/runs/
 model_list.xlsx
 /kana2kanji/output
 create_data_reazonspeech.py

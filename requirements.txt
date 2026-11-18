@@ -2,11 +2,12 @@ numpy==1.26.4
 pandas==2.3.2
 
 torch==2.8.0
-torchaudio
-torchvision
+torchaudio==2.8.0
+torchvision==0.23.0
 
 accelerate==1.10.1
 datasets==3.6.0
+pyarrow==20.0.0
 protobuf==6.33.4
 sentencepiece==0.2.1
 sentence-transformers==5.1.2

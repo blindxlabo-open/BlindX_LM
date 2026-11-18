@@ -1,5 +1,6 @@
 from argparse import ArgumentParser
 import glob
+from time import perf_counter
 from kana2kanji._model import (
     load_model,
     load_tokenizer,
@@ -22,6 +23,7 @@ from transformers import (
     Trainer, 
     TrainingArguments,
 )
+from transformers.trainer_pt_utils import LengthGroupedSampler
 
 
 
@@ -121,7 +123,8 @@ def _do_trainer(path: str,
                 fp16: bool = False,
                 bf16: bool = False,
                 tf32: bool = False,
-                random_seed: int = None) -> tuple: #output, length
+                random_seed: int = None,
+                group_by_length: bool = False) -> tuple: #output, length
     if train_args:
         lr, optim_arg, logging_steps, weight_decay = train_args
 
@@ -173,11 +176,44 @@ def _do_trainer(path: str,
     else:
         args['eval_dataset'] = data
 
-    trainer = Trainer(**args)
+    if train_args and group_by_length:
+        started = perf_counter()
+        lengths = _batch_lengths(data, collator.tokenizer)
+        print(f'Length grouping prepared {length} examples in {perf_counter() - started:.2f}s')
+        trainer = _LengthGroupedTrainer(lengths=lengths, **args)
+    else:
+        trainer = Trainer(**args)
     output = trainer.train() if train_args else trainer.evaluate()
     print(output)
             
     return output, length
+
+
+def _batch_lengths(dataset, tokenizer, chunk_size=2048):
+    lengths = []
+    for start in range(0, len(dataset), chunk_size):
+        inputs = dataset.inputs[start:start + chunk_size]
+        labels = dataset.labels[start:start + chunk_size]
+        inputs = [item if isinstance(item, str) else ''.join(item) for item in inputs]
+        labels = [item if isinstance(item, str) else ''.join(item) for item in labels]
+        input_ids = tokenizer(inputs, verbose=False).input_ids
+        label_ids = tokenizer(labels, verbose=False).input_ids
+        lengths.extend(max(len(source), len(target)) for source, target in zip(input_ids, label_ids))
+    return lengths
+
+
+class _LengthGroupedTrainer(Trainer):
+    def __init__(self, *, lengths, **kwargs):
+        self.lengths = lengths
+        super().__init__(**kwargs)
+
+    def _get_train_sampler(self, train_dataset=None):
+        seed = self.args.data_seed if self.args.data_seed is not None else self.args.seed
+        return LengthGroupedSampler(
+            self.args.train_batch_size * self.args.gradient_accumulation_steps,
+            lengths=self.lengths,
+            generator=torch.Generator().manual_seed(seed),
+        )
 
 
 
@@ -291,6 +327,7 @@ if __name__ == '__main__':
     parser.add_argument('--local_only', action='store_true')
     parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
     parser.add_argument('--logging_steps', type=float, default=0.01, help='If >= 1, log every x steps. If 0 < x < 1, log every x progress.')
+    parser.add_argument('--group_by_length', action='store_true', help='Batch examples with similar input and target token lengths.')
 
     args = parser.parse_args()
     modelname = args.modelname
@@ -440,7 +477,8 @@ if __name__ == '__main__':
                         fp16 = fp16,
                         bf16 = bf16,
                         tf32 = tf32,
-                        random_seed = random_seed + ep if random_seed is not None else 42)
+                        random_seed = random_seed + ep if random_seed is not None else 42,
+                        group_by_length = args.group_by_length)
 
             if i == length_train - 1:
                 model.save_pretrained(f'{dir_name}{ep + 1}')
