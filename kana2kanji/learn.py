@@ -328,11 +328,16 @@ if __name__ == '__main__':
     parser.add_argument('--random_seed', type=int, default=None, help='If specified, train_df files will be randomized with the specified seed at each epoch.')
     parser.add_argument('--logging_steps', type=float, default=0.01, help='If >= 1, log every x steps. If 0 < x < 1, log every x progress.')
     parser.add_argument('--group_by_length', action='store_true', help='Batch examples with similar input and target token lengths.')
+    parser.add_argument('--checkpoint_batch_size', type=int,
+                        help='Keep using a checkpoint series created with this batch size.')
 
     args = parser.parse_args()
     modelname = args.modelname
     epoch = args.epoch
     batch_size = args.batch_size
+    checkpoint_batch_size = batch_size if args.checkpoint_batch_size is None else args.checkpoint_batch_size
+    if checkpoint_batch_size <= 0:
+        parser.error('--checkpoint_batch_size must be positive')
     str_lr = args.lr
     lr = float(str_lr)
     train_df = args.train_df
@@ -385,7 +390,7 @@ if __name__ == '__main__':
         tag = '_small'
     else:
         tag = ''
-    dir_name = f'{working_dir}/{modelname}{tag}_{batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
+    dir_name = f'{working_dir}/{modelname}{tag}_{checkpoint_batch_size}_{str_lr[2 : ] if str_lr[ : 2] == "1e" else str_lr}{f"({str_lr_decay_ratio})" if lr_decay_ratio != 1 else ""}{f"_c{prob_cut}" if prob_cut else ""}{f"_t{prob_target}" if prob_target else ""}_ep'
 
     paths = glob.glob(f'{dir_name}*_s*')
     if paths:
