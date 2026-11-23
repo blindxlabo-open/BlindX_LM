@@ -1,0 +1,5 @@
+mwparserfromhell==0.7.2
+fugashi==1.5.1
+unidic-lite==1.0.8
+jaconv==0.4.0
+pandas==2.3.2

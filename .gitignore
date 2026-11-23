@@ -9,3 +9,4 @@ model_list.xlsx
 create_data_reazonspeech.py
 output_*.txt
 /classifier/output
+/hf-hub/

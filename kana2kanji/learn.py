@@ -103,15 +103,64 @@ class LMDataCollator:
         ret = tokenizer(inputs,
                         padding = True,
                         return_tensors = 'pt')
-        ret['labels'] = tokenizer(labels,
-                                  padding = True,
-                                  return_tensors = 'pt').input_ids
+        targets = tokenizer(labels,
+                            padding = True,
+                            return_tensors = 'pt')
+        # Ignore padding in the loss; keep EOS and every real target token.
+        ret['labels'] = targets.input_ids.masked_fill(targets.attention_mask == 0, -100)
         return ret
     
 
     def _is_str_allowed(self) -> bool:
         return not (self.prob_cut or self.prob_target)
 
+
+
+def _save_checkpoint(path, model, optimizer, rng=None):
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent, prefix=".saving-") as temp:
+        staged = Path(temp) / "checkpoint"
+        # This Windows ROCm build lacks the distributed tensor extension
+        # used by Transformers when deduplicating safetensors storage.
+        if os.name == "nt" and torch.version.hip and not torch.distributed.is_available():
+            from safetensors.torch import save_file
+
+            staged.mkdir()
+            model.config.architectures = [model.__class__.__name__]
+            model.config.save_pretrained(staged)
+            model.generation_config.save_pretrained(staged)
+            weights = {key: value.detach().to("cpu", copy=True).contiguous()
+                       for key, value in model.state_dict().items()}
+            save_file(weights, staged / "model.safetensors", metadata={"format": "pt"})
+        else:
+            model.save_pretrained(staged)
+        torch.save(optimizer.state_dict(), staged / "optimizer.pt")
+        if rng is not None:
+            torch.save(rng.get_state(), staged / "rng.pt")
+        staged.rename(destination)
+
+
+def epoch_dataset(data, epoch_index, strings_allowed):
+    inputs = list(data['input'])
+    labels = list(data['target'])
+    if 'context_phase' in data or 'context_input' in data:
+        if not strings_allowed or not len(inputs) == len(data['context_input']) == len(data['context_phase']) == len(labels):
+            raise ValueError('Invalid alternating-context dataset or incompatible augmentation')
+        for i, (context, phase) in enumerate(zip(data['context_input'], data['context_phase'])):
+            if phase not in (0, 1):
+                raise ValueError('Invalid context phase')
+            if context and (epoch_index + phase) % 2:
+                inputs[i] = context
+    if not strings_allowed:
+        assert isinstance(inputs[0], list)
+    elif isinstance(inputs[0], list):
+        inputs = [''.join(x) for x in inputs]
+        labels = [''.join(x) for x in labels]
+    return LMDataset(inputs=inputs, labels=labels)
 
 
 def _do_trainer(path: str,
@@ -124,19 +173,14 @@ def _do_trainer(path: str,
                 bf16: bool = False,
                 tf32: bool = False,
                 random_seed: int = None,
-                group_by_length: bool = False) -> tuple: #output, length
+                group_by_length: bool = False, epoch_index: int = 0) -> tuple: #output, length
     if train_args:
         lr, optim_arg, logging_steps, weight_decay = train_args
 
     with open(path, 'rb') as f:
         data = pickle.load(f)
 
-    if not collator._is_str_allowed():
-        assert isinstance(data['input'][0], list)
-    elif isinstance(data['input'][0], list):
-        data = data.map(lambda x: ''.join(x))
-    data = LMDataset(inputs = data['input'].values.tolist(),
-                     labels = data['target'].values.tolist())
+    data = epoch_dataset(data, epoch_index, collator._is_str_allowed())
     length = len(data)
     print(length)
     
@@ -146,6 +190,7 @@ def _do_trainer(path: str,
         'bf16': bf16,
         'tf32': tf32,
         'report_to': 'none',
+        'save_strategy': 'no',  # The outer loop saves resumable model + optimizer checkpoints.
         'seed': random_seed if random_seed is not None else 42,
     }
     if train_args:
@@ -400,6 +445,8 @@ if __name__ == '__main__':
         model, tokenizer = load_model(model_id = paths[0],
                                       local_files_only = True,
                                       tokenizer_local_files_only = local_only)
+        if torch.cuda.is_available():
+            model.to('cuda')
         adamw = create_optimizer(model = model,
                                  lr = lr * (lr_decay_ratio ** resume_epoch),
                                  weight_decay = weight_decay,
@@ -420,6 +467,8 @@ if __name__ == '__main__':
             model, tokenizer = load_model(model_id = f'{dir_name}{resume_epoch}',
                                           local_files_only = True,
                                           tokenizer_local_files_only = local_only)
+            if torch.cuda.is_available():
+                model.to('cuda')
             adamw = create_optimizer(model = model,
                                      lr = lr * (lr_decay_ratio ** resume_epoch),
                                      weight_decay = weight_decay,
@@ -447,6 +496,8 @@ if __name__ == '__main__':
                 model, tokenizer = load_model(model_id = init_model,
                                               local_files_only = local_only)
     
+            if torch.cuda.is_available():
+                model.to('cuda')
             adamw = create_optimizer(model = model,
                                      lr = lr,
                                      weight_decay = weight_decay)
@@ -483,18 +534,12 @@ if __name__ == '__main__':
                         bf16 = bf16,
                         tf32 = tf32,
                         random_seed = random_seed + ep if random_seed is not None else 42,
-                        group_by_length = args.group_by_length)
+                        group_by_length = args.group_by_length, epoch_index = ep)
 
             if i == length_train - 1:
-                model.save_pretrained(f'{dir_name}{ep + 1}')
-                torch.save(adamw.state_dict(),
-                           f'{dir_name}{ep + 1}/optimizer.pt')
+                _save_checkpoint(f'{dir_name}{ep + 1}', model, adamw)
             else:
-                model.save_pretrained(f'{dir_name}{ep + 1}_s{i + 1}')
-                torch.save(adamw.state_dict(),
-                           f'{dir_name}{ep + 1}_s{i + 1}/optimizer.pt')
-                torch.save(rng.get_state(),
-                           f'{dir_name}{ep + 1}_s{i + 1}/rng.pt')
+                _save_checkpoint(f'{dir_name}{ep + 1}_s{i + 1}', model, adamw, rng)
             if i:
                 shutil.rmtree(f'{dir_name}{ep + 1}_s{i}')
         
