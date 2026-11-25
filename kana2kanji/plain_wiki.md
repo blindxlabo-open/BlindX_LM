@@ -192,3 +192,29 @@ $env:HF_HUB_CACHE = (Resolve-Path hf-hub).Path
 ```
 
 最初の表示で `Epoch 1/30 | Train 236/344` を確認する。以後の再起動はキャッシュ環境変数を設定し、最後の学習コマンドを再実行する。ZIPの再展開は初回のみ。
+
+
+### 工科大 RTX 5090 で稼働中の学習に BF16 修正を適用する（2026年11月25日）
+
+対象は AIMAX から引き継いだ学習。修正コミットは `fbd121e`、ブランチは `codex/wiki-plain-training`。分割ごとに作る Trainer が同じモデルの forward に混合精度用の処理を重ね、長時間の実行で RecursionError が起き得た。修正版は学習・評価の各分割が終わる際に呼び出し状態を復元する。BF16、データ形式、チェックポイント形式は従来どおり。ローカルで400回の分割切り替えと既存チェックポイントからの再開を検証した。
+
+1. 工科大で現在使っているクローンと起動コマンドを確認する。学習ログに次の分割の `Epoch E/30 | Train N/344` が表示されたら、その番号を控え、学習端末で Ctrl+C を押す。この時点で直前の分割は保存済み。すでにエラーで終了していれば、そのまま次へ進む。
+2. 同じクローンのルートで、以下を PowerShell から実行する。
+
+```powershell
+if ((git branch --show-current) -ne 'codex/wiki-plain-training') { throw '稼働中の学習ブランチを確認してください' }
+git pull --ff-only origin codex/wiki-plain-training
+if ($LASTEXITCODE -ne 0) { throw 'pull に失敗しました' }
+git merge-base --is-ancestor fbd121e HEAD
+if ($LASTEXITCODE -ne 0) { throw 'BF16修正を確認できません' }
+```
+
+3. 工科大で使っていたデータ、作業ディレクトリ、バッチ設定を指定し、同じ起動コマンドを再実行する。初回配布の ZIP を展開し直すと、工科大で進めたチェックポイントと混在するので、今回は展開しない。前節の標準設定で起動していた場合は次のとおり。
+
+```powershell
+$env:HF_HUB_CACHE = (Resolve-Path hf-hub).Path
+if (-not (Get-ChildItem -Directory -Path 'runs/wikiReviewed5090/wikiReviewed_32_-5(0.95)_ep*' -ErrorAction SilentlyContinue)) { throw '工科大で使用中のチェックポイント保存先を確認してください' }
+.\wiki.reviewed.learn.ps1 -Python .\.venv\Scripts\python.exe -Data datasets/wiki/jawiki-reviewed-training-v1 -Working runs/wikiReviewed5090 -BatchSize 32 -CheckpointBatchSize 32
+```
+
+4. 起動ログで RTX 5090 と再開位置を確認する。たとえば最新の保存先が `…_ep1_s280` なら最初の表示は `Epoch 1/30 | Train 281/344`。中断した分割は先頭から再実行される。分割のステップ数が増え、完了後に次のチェックポイントが保存されることを確認する。
