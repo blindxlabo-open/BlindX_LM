@@ -15,7 +15,7 @@ from tokenizers import Tokenizer, models, pre_tokenizers, processors
 from transformers import PreTrainedTokenizerFast, T5Config, T5ForConditionalGeneration, Trainer
 
 from _learn import create_optimizer
-from kana2kanji.learn import LMDataCollator
+from kana2kanji.learn import LMDataCollator, _do_trainer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +77,41 @@ class PaddingAndResumeTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(output.loss))
         self.assertEqual(output.logits.grad[0, 2].abs().sum().item(), 0)
         self.assertGreater(output.logits.grad[0, 1].abs().sum().item(), 0)
+
+    def test_shards_restore_accelerate_forward_even_after_failure(self):
+        from accelerate.utils.operations import convert_outputs_to_fp32
+
+        model = tiny_model()
+        collator = LMDataCollator(tokenizer())
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "data.pkl"
+            pd.DataFrame({"input": ["よ"], "target": ["漢"]}).to_pickle(path)
+            with patch("kana2kanji.learn.Trainer") as trainer:
+                def install_wrapper():
+                    model._original_forward = model.forward
+                    model.forward = convert_outputs_to_fp32(model.forward)
+
+                trainer.return_value.train.side_effect = install_wrapper
+                trainer.return_value.evaluate.side_effect = install_wrapper
+                with contextlib.redirect_stdout(io.StringIO()):
+                    for i in range(400):
+                        _do_trainer(path, model, collator, 1, working_dir=folder,
+                                    train_args=(1e-5, (None, None), 1, 0) if i % 2 else None)
+                        self.assertNotIn("forward", vars(model))
+                        self.assertNotIn("_original_forward", vars(model))
+
+                    previous = model.forward
+                    model.forward = model._original_forward = previous
+
+                    def fail():
+                        install_wrapper()
+                        raise RuntimeError("interrupted")
+
+                    trainer.return_value.evaluate.side_effect = fail
+                    with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                        _do_trainer(path, model, collator, 1, working_dir=folder)
+                    self.assertIs(model.forward, previous)
+                    self.assertIs(model._original_forward, previous)
 
     def test_resume_legacy_epoch_and_split_checkpoints(self):
         for partial in (False, True):

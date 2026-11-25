@@ -228,7 +228,19 @@ def _do_trainer(path: str,
         trainer = _LengthGroupedTrainer(lengths=lengths, **args)
     else:
         trainer = Trainer(**args)
-    output = trainer.train() if train_args else trainer.evaluate()
+    # Accelerate installs AMP wrappers on the shared model for each new Trainer.
+    # Restore the instance attributes so the next shard starts at the same depth.
+    absent = object()
+    forward_state = {name: vars(model).get(name, absent)
+                     for name in ('forward', '_original_forward')}
+    try:
+        output = trainer.train() if train_args else trainer.evaluate()
+    finally:
+        for name, previous in forward_state.items():
+            if previous is absent:
+                vars(model).pop(name, None)
+            else:
+                setattr(model, name, previous)
     print(output)
             
     return output, length
