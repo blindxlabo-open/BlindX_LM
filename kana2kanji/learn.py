@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+from pathlib import Path
 import glob
 from time import perf_counter
 from kana2kanji._model import (
@@ -173,12 +174,15 @@ def _do_trainer(path: str,
                 bf16: bool = False,
                 tf32: bool = False,
                 random_seed: int = None,
-                group_by_length: bool = False, epoch_index: int = 0) -> tuple: #output, length
+                group_by_length: bool = False, epoch_index: int = 0, reading_patch=None) -> tuple: #output, length
     if train_args:
         lr, optim_arg, logging_steps, weight_decay = train_args
 
     with open(path, 'rb') as f:
         data = pickle.load(f)
+        if reading_patch and train_args and epoch_index >= 2:
+            from kana2kanji.epoch3_readings import apply_reading_patch
+            apply_reading_patch(data, f, reading_patch)
 
     data = epoch_dataset(data, epoch_index, collator._is_str_allowed())
     length = len(data)
@@ -369,6 +373,7 @@ if __name__ == '__main__':
     parser.add_argument('epoch', type=int)
     parser.add_argument('batch_size', type=int)
     parser.add_argument('lr', type=str)
+    parser.add_argument('--epoch3_readings', type=Path, help='Verified reading overlay for training epochs 3 and later')
     parser.add_argument('--train_df', required=True, nargs='+', type=str)
     parser.add_argument('--test_df', nargs='*', type=str, default=[])
     parser.add_argument('--init_model', type=str, default='sonoisa/t5-base-japanese-v1.1')
@@ -437,6 +442,8 @@ if __name__ == '__main__':
     
     #get train/test file paths
     train_dfs, test_dfs = get_paths(*train_df), get_paths(*test_df)
+    if args.epoch3_readings and not args.epoch3_readings.is_file():
+        parser.error(f'Missing reading patch: {args.epoch3_readings}')
     print(train_dfs)
     print(test_dfs)
 
@@ -514,8 +521,18 @@ if __name__ == '__main__':
                                      lr = lr,
                                      weight_decay = weight_decay)
 
+    # The marker is separate from the checkpoint directories matched above.
+    marker = Path(working_dir) / ('.' + Path(dir_name).name + '-reading-patch.sha256')
+    patch_digest = None
+    if args.epoch3_readings or marker.exists():
+        from kana2kanji.epoch3_readings import check_series_patch
+        patch_digest = check_series_patch(marker, args.epoch3_readings, resume_epoch, resume_split)
+
     #train-eval epoch loop
     for ep in range(resume_epoch, epoch):
+        if ep >= 2 and patch_digest and not marker.exists():
+            marker.write_text(patch_digest, encoding="ascii")
+            print(f"Epoch {ep+1}: enabled reading patch {patch_digest}", flush=True)
         if random_seed is not None:
             train_df = train_dfs.copy()
             random.seed(random_seed + ep)
@@ -546,7 +563,8 @@ if __name__ == '__main__':
                         bf16 = bf16,
                         tf32 = tf32,
                         random_seed = random_seed + ep if random_seed is not None else 42,
-                        group_by_length = args.group_by_length, epoch_index = ep)
+                        group_by_length = args.group_by_length, epoch_index = ep,
+                        reading_patch = args.epoch3_readings)
 
             if i == length_train - 1:
                 _save_checkpoint(f'{dir_name}{ep + 1}', model, adamw)

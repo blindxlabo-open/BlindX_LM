@@ -4,6 +4,7 @@ param(
     [int]$BatchSize = 32,
     [int]$CheckpointBatchSize = $BatchSize,
     [string]$Data = "datasets/wiki/jawiki-reviewed-training-v1",
+    [string]$Epoch3Readings,
     [string]$Working = "runs/wikiReviewedAlternating8060S"
 )
 $ErrorActionPreference = "Stop"
@@ -23,6 +24,8 @@ try {
     $env:HF_HUB_DISABLE_TELEMETRY="1"
     & $Python -c "import torch; assert torch.cuda.is_available() and torch.cuda.is_bf16_supported(), 'CUDA or ROCm GPU with BF16 required'; print(torch.cuda.get_device_name(0))"
     if ($LASTEXITCODE -ne 0) { throw "GPU preflight failed" }
-    & $Python -m kana2kanji.learn --train_df "$Data/train" --test_df "$Data/val" --group_by_length --bf16 --local_only --device_id 0 --checkpoint_batch_size $CheckpointBatchSize --random_seed 70 --lr_decay_ratio 0.95 --working_dir $Working wikiReviewed $Epochs $BatchSize 1e-5
+    $readingArgs = @()
+    if ($Epoch3Readings) { $readingArgs = @('--epoch3_readings', (Resolve-Path -LiteralPath $Epoch3Readings).Path) }
+    & $Python -m kana2kanji.learn @readingArgs --train_df "$Data/train" --test_df "$Data/val" --group_by_length --bf16 --local_only --device_id 0 --checkpoint_batch_size $CheckpointBatchSize --random_seed 70 --lr_decay_ratio 0.95 --working_dir $Working wikiReviewed $Epochs $BatchSize 1e-5
     if ($LASTEXITCODE -ne 0) { throw "Training failed with exit code $LASTEXITCODE" }
 } finally { Pop-Location }
