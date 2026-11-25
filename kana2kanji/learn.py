@@ -151,10 +151,17 @@ def epoch_dataset(data, epoch_index, strings_allowed):
     if 'context_phase' in data or 'context_input' in data:
         if not strings_allowed or not len(inputs) == len(data['context_input']) == len(data['context_phase']) == len(labels):
             raise ValueError('Invalid alternating-context dataset or incompatible augmentation')
+        full_targets = data.get('context_target')
+        if full_targets is not None and len(full_targets) != len(labels):
+            raise ValueError('Invalid full-text target count')
         for i, (context, phase) in enumerate(zip(data['context_input'], data['context_phase'])):
             if phase not in (0, 1):
                 raise ValueError('Invalid context phase')
+            if full_targets is not None and bool(context) != bool(full_targets[i]):
+                raise ValueError('Incomplete full-text example')
             if context and (epoch_index + phase) % 2:
+                if full_targets is not None:
+                    labels[i] = full_targets[i]
                 inputs[i] = context
     if not strings_allowed:
         assert isinstance(inputs[0], list)

@@ -29,3 +29,5 @@ $env:HF_HUB_CACHE = (Resolve-Path hf-hub).Path
 v7の6,528,534文を同じ分割の正解表記で突き合わせた。読み一致6,329,221文、読み相違177,965文、一意に対応付けられないもの21,348文。相違のうち、日本郵便の住所読みによる4,401文、人物紹介文の本文に読みが明記された215文、対象表記と旧・新読みを限定した語彙修正169文を採用した。数字・記号の入力バリエーションは維持し、裏付けのない差分は保留した。
 
 `python -m kana2kanji.verify_epoch3_readings datasets/wiki/jawiki-reviewed-training-v1 <ZIPのパス>` で全344分割を再照合できる。
+
+次の方式への切替は [全文変換へのエポック境界での引継ぎ](full_text_handoff.md) を参照。
