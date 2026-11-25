@@ -166,3 +166,29 @@ for index in indices:
 日常入力は想定表記に3 / 5文が一致。「あるいて」のかな残りに加え、「10分」が「10秒」になる単位の誤りがあった。Wikiでも「各市町」→「各市長」の同音語誤り、「機器を搬入」→「空気を搬入」の読みと異なる置換があった。次回は完全一致率と文字誤り率に加え、こうした意味の変化も比較する。
 
 元マシンで全205文の入力・正解・生成結果を確認するには、リポジトリ直下の `runs/quality-wikiReviewed_32_-5(0.95)_ep1_s18/quality-gpu.json` を開く。
+
+### 工科大 RTX 5090 への AIMAX 継続学習の引き継ぎ（2026年11月25日）
+
+今回の引き継ぎ点は第1エポックの235/344分割完了。工科大ではAIMAXの元のデータ、分割順、バッチ32、AdamW、乱数状態を引き継ぐ。葉山では別実験としてv7で初期モデルから学習している。比較には同じ評価入力と候補数を用いる。
+
+上記「5090側の準備」に従って Windows の新しいクローンと Python 環境を作成する。Google Drive の `BlindX/RTX5090-training` から次の2ファイルをダウンロードし、リポジトリ直下の PowerShell で実行する。古いチェックポイントと混ざらないよう、工科大での初回は新しい作業先を使う。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+$archives = [ordered]@{
+    'BlindX-5090-data-20261123.zip' = '2cf27f1153cef831dcb03bc4650e85cc5b7815f75175b79d7cb4dee083d7dfcd'
+    'BlindX-5090-checkpoint-20261125-ep1-s235.zip' = 'a7ecd0805fe58d9ec6caab47c9cca6e73a8ffe6a7e4a43f626353d2092af2319'
+}
+if (Test-Path 'runs/wikiReviewed5090') { throw '初回展開には新しいクローンを使用してください' }
+foreach ($name in $archives.Keys) {
+    $zip = Join-Path $downloads $name
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $archives[$name]) { throw "SHA256 mismatch $name" }
+    tar.exe -xf $zip
+    if ($LASTEXITCODE -ne 0) { throw "展開失敗 $name" }
+}
+$env:HF_HUB_CACHE = (Resolve-Path hf-hub).Path
+.\wiki.reviewed.learn.ps1 -Python .\.venv\Scripts\python.exe -Data datasets/wiki/jawiki-reviewed-training-v1 -Working runs/wikiReviewed5090 -BatchSize 32 -CheckpointBatchSize 32
+```
+
+最初の表示で `Epoch 1/30 | Train 236/344` を確認する。以後の再起動はキャッシュ環境変数を設定し、最後の学習コマンドを再実行する。ZIPの再展開は初回のみ。

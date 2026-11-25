@@ -3,13 +3,14 @@ import hashlib
 import re
 import unicodedata
 
+from kana2kanji.wiki_reading_overrides import apply_overrides
 from fugashi import Tagger
 from jaconv import kata2hira
 
 from kana2kanji.build_plain_wiki import cardinal, counter_names, LETTER_NAMES, EXTRA_NAMES, INITIALISMS
 
 
-RULE_VERSION = 'wiki-readings-v1-halfwidth'
+RULE_VERSION = 'wiki-readings-v2-halfwidth-lexical'
 HAN = re.compile(r'[々〆\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]')
 INPUT_CHARACTERS = re.compile(r'[\x20-\x7e\u3041-\u3096｡｢｣､･ｰ]*\Z')
 PUNCTUATION = str.maketrans({
@@ -160,7 +161,7 @@ class Reader:
             japanese(offset, len(sentence))
         if ''.join(piece['surface'] for piece in pieces) != sentence:
             raise Unreadable('token_alignment')
-        return pieces, sorted(flags)
+        return apply_overrides(sentence, pieces), sorted(flags)
 
     def candidates(self, sentence, max_variants=4):
         pieces, flags = self.pieces(sentence)

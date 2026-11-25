@@ -21,7 +21,9 @@ import unicodedata
 from kana2kanji.wiki_readings import Reader, Unreadable, HAN, normalize_reading
 from kana2kanji.download_wiki import write_json
 
-VERSION = 'mecab-risk-v2'
+from kana2kanji.training_reading_errors import reading_flags
+
+VERSION = 'mecab-risk-v4'
 ANNOTATION = re.compile(
     r'(?P<term>[一-龯々]+(?:[ぁ-ゖ]{1,2}[一-龯々]+)*[ぁ-ゖ]{0,2}'
     r'(?:[ 　][一-龯々ぁ-ゖ]+)*)[」』]?[（(]'
@@ -134,6 +136,12 @@ class Screener:
                     unvoiced = observed[:1].translate(UNVOICE) + observed[1:]
                     if unvoiced in variants:
                         add('standalone_voiced_noun', 75, start, end, observed, [unvoiced])
+
+        reading = expected_reading if expected_reading is not None else (candidate or {}).get('input')
+        if reading:
+            for flag in reading_flags(target, reading):
+                add('known_reading_mismatch', 90, flag['start'], flag['end'],
+                    flag['observed'], flag['alternatives'])
 
         for match in ANNOTATION.finditer(target):
             supplied = normalize_reading(match['kana']).replace(' ', '').replace('･', '')
