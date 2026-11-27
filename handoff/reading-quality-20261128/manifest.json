@@ -1,0 +1,203 @@
+{
+  "schema": "wiki-reading-quality-handoff-v1",
+  "date": "2026-11-28",
+  "repository": "https://github.com/blindxlabo-open/BlindX_LM",
+  "branch": "codex/wiki-plain-training",
+  "code_base_commit": "85a64dcc1d42bdddaeb372c3e8204e7ef05dedda",
+  "archive_sha256": "6c3c77d1033458b1dcf840a19d83a34f21de3763d698b43529713c657421a53b",
+  "archive_bytes": 5270255,
+  "files": {
+    "audit-batches/001.json": {
+      "bytes": 3275,
+      "sha256": "26d43bd34f475d7e85fd59c5fc06c02d5033412779c75028a0e814a1de965974"
+    },
+    "audit-batches/002.json": {
+      "bytes": 3897,
+      "sha256": "beb02428de31dee72cca897831acbb16a4b61c408b7054f077083c4ec3b77288"
+    },
+    "audit-batches/003.json": {
+      "bytes": 1764,
+      "sha256": "85b1be1f897b46c168eed751f9971a84cee344c205683c1eb7d0bded64870d5c"
+    },
+    "audit-batches/004.json": {
+      "bytes": 4841,
+      "sha256": "fe306e11e3fa184a91aa3030b6a3eec87be5b06e83a25c114a32eb286e4890f0"
+    },
+    "audit-batches/005.json": {
+      "bytes": 2832,
+      "sha256": "561bf6fdac87d8e1892c337e247df3a488fad0a32118ea9242633b909fc2ba10"
+    },
+    "audit-batches/006.json": {
+      "bytes": 2326,
+      "sha256": "743421c66f4016618aa5a01cc0e46b20abe074182eb187a00ea3e6497ae09012"
+    },
+    "audit-batches/007.json": {
+      "bytes": 2495,
+      "sha256": "870c902bfb9fe3ea690ada87ec4b70b53dd7ef36978a1c0dfe447a69f2baf4ee"
+    },
+    "audit-batches/008.json": {
+      "bytes": 4001,
+      "sha256": "99ecbb61f007d43108827cb870a903c46b78bbca1a0bbc9036c2af895b1e2add"
+    },
+    "audit-batches/009.json": {
+      "bytes": 3216,
+      "sha256": "3b97afbb907e6c75a5400a9df73059d98729b2691bb446a9bc8eaaecf6d341a8"
+    },
+    "audit-batches/010.json": {
+      "bytes": 2638,
+      "sha256": "c6e2a0f2acf3bebda8fe00c68e7f56241b82ff83db8ecd4e10440aabc995f452"
+    },
+    "audit-batches/011.json": {
+      "bytes": 2462,
+      "sha256": "df60b64e14519c048d22d849db451d48532174d657bc7e5bfbf89ab8eac39c75"
+    },
+    "audit-batches/012.json": {
+      "bytes": 2368,
+      "sha256": "7bc4d81a2ff34e0d40e2f5223932b523c9aeca9ba5a33a84a795b1d28f317b32"
+    },
+    "audit-batches/013.json": {
+      "bytes": 2437,
+      "sha256": "372d817bb4bdf17199194a731c9656a0659a03c63ebd7d307f266037d75c9b08"
+    },
+    "audit-batches/014.json": {
+      "bytes": 2602,
+      "sha256": "e020550ca75cd81067378e297c46d7cf83fbd9809a3e075fccb3f02066988646"
+    },
+    "audit-batches/015.json": {
+      "bytes": 3302,
+      "sha256": "8a32142f3bf8a6e81c18fca9da6eda7233c685c49b29fdf28f50621a7bae8929"
+    },
+    "audit-batches/016.json": {
+      "bytes": 2841,
+      "sha256": "8cb25a1f16eb4069bf91c72c2578e216d05b4e6492f30b73fff089967c75912d"
+    },
+    "audit-batches/017.json": {
+      "bytes": 2780,
+      "sha256": "00cee7e612a1de4f80881d7d5452bccad1f3248284a72ac1947408f65b186d08"
+    },
+    "audit-batches/018.json": {
+      "bytes": 3469,
+      "sha256": "bff4ce7cd9015d31984b1eb99cd58719bd23da4fe6b6046778df74364d679735"
+    },
+    "audit-batches/019.json": {
+      "bytes": 4788,
+      "sha256": "4bebc58d7144052a67d8bf4bfd2d7ca16e73b7ed354bc1f25f563bfd15705467"
+    },
+    "audit-batches/020.json": {
+      "bytes": 3341,
+      "sha256": "a02638ec4dbf386914f0698f34371f73a4fabf9cef0de2702a5b693e149735a7"
+    },
+    "audit-batches/021.json": {
+      "bytes": 3064,
+      "sha256": "044e35fd547f6e4c357777ab5fb41a697b3b2f71ee7f5b0856a4c01894086c34"
+    },
+    "audit-batches/022.json": {
+      "bytes": 2645,
+      "sha256": "9c78f15ef7110592ac0c2a3249bb447ccdd9c1763af98850a87c384259e1b70a"
+    },
+    "audit-batches/023.json": {
+      "bytes": 2400,
+      "sha256": "597ac67e293bc9318653017381effdd4c9a02df42b03fb1fd388f8b8dd27c6ba"
+    },
+    "audit-batches/024.json": {
+      "bytes": 2172,
+      "sha256": "2cf2b0121ccf3c0be2ab266ad3590ea5a18ad92e12debe147c3c2b3fab47c796"
+    },
+    "audit-batches/025.json": {
+      "bytes": 1717,
+      "sha256": "a850039f82d9977754676b432b7dc88fd9c0a39dd261507cc8fd4653c7a74abc"
+    },
+    "evaluate-corrected-expanded.py": {
+      "bytes": 5378,
+      "sha256": "f89b389d53169108de82530d68d301fe6d4ac64b0d1beced5c8f58495a5fb484"
+    },
+    "evaluate-expanded-test.py": {
+      "bytes": 12846,
+      "sha256": "259cc03f5b449708123571596b4815491b4640c749e32d54d49ff4e30c0ac4a7"
+    },
+    "expanded-2000-original-sample.json": {
+      "bytes": 2427508,
+      "sha256": "68b70e90a37c5d23b100fbd2ba067a8498551ef08312c0063b69b6271fdd65c4"
+    },
+    "expanded-2000-reading-audit-findings.txt": {
+      "bytes": 274151,
+      "sha256": "2bfcad1ae1e69774d74156c7f2c6524b214263b804e44a3c8d675aebb765af35"
+    },
+    "expanded-2000-reading-audit-summary.json": {
+      "bytes": 3238,
+      "sha256": "096243f5f9300391e2b7ff4aac37017a5851ede76a9b71aecaf1fe78b595e655"
+    },
+    "expanded-2000-reading-audit.json": {
+      "bytes": 1178793,
+      "sha256": "ece92903b861c10c87f2007bb7b7dede52856dd4b2bd031d0db3d78b08ed8611"
+    },
+    "expanded-2000-reading-corrections.tsv": {
+      "bytes": 10382,
+      "sha256": "b91aee75afb402d8f6bb0dd7b36be501e199241dbbb7e31f686938cf8fc6caf1"
+    },
+    "expanded-corrected-evaluation/correction-ledger.json": {
+      "bytes": 1918879,
+      "sha256": "d0a9c8696f43bad40ca3d6964ce8e319f44f72954f4f1c6e7a03e96299556066"
+    },
+    "expanded-corrected-evaluation/ep6-corrected-example-comparison.json": {
+      "bytes": 279491,
+      "sha256": "975e6cd38165aff42076c482e6019536fbd6b93f2a5bfba4cffda58dbc7c5851"
+    },
+    "expanded-corrected-evaluation/report.json": {
+      "bytes": 7420076,
+      "sha256": "e17fbd3eb1ecef349a19c9455ffe8f758b7cccd3745a63475d8cc6621806394c"
+    },
+    "expanded-corrected-evaluation/results.txt": {
+      "bytes": 3847,
+      "sha256": "765fbb06324ef2fe91a34d7070dfc616bd123007b838b4f0ac976cc8d1c359bc"
+    },
+    "expanded-corrected-evaluation/sample-manifest.json": {
+      "bytes": 1682,
+      "sha256": "bb48dafdcb6f1c4fac1e30842ea6ddbb349b9c0fa923817d3e5045fc2f7745b3"
+    },
+    "expanded-corrected-evaluation/sample.json": {
+      "bytes": 2596152,
+      "sha256": "78eeccbcab01449116665ee3853ae68753a739780c39e3773769dee91b410327"
+    },
+    "expanded-corrected-evaluation/summary.json": {
+      "bytes": 31265,
+      "sha256": "30d1c39be41cc2671cbd7cd97884d9a3dcfdd728766d4568989653761b63dc74"
+    },
+    "expanded-evaluation-20261128.json": {
+      "bytes": 7396799,
+      "sha256": "700e3c727682feb79ba0c43bb1874b88a55d3cfcb534824fc2b426000dd144d9"
+    },
+    "expanded-evaluation-summary-20261128.json": {
+      "bytes": 8761,
+      "sha256": "314406bf36153e77c3689d171035b9e627b2a9d99c9a4fee1f47d8b489e2e55b"
+    },
+    "finalize-reading-audit.py": {
+      "bytes": 8444,
+      "sha256": "3fdbc19f1253b4c783be0adf5de98e98dc33a61ef2ef00e90ffc2194af5e2ca7"
+    },
+    "prepare-corrected-expanded-evaluation.py": {
+      "bytes": 7800,
+      "sha256": "cf49967f64b8caacbd071852fda1acbfd27bde7ab9003022df76985c74c046ef"
+    },
+    "review-expanded-readings.py": {
+      "bytes": 1660,
+      "sha256": "fa53687aa9cabe6d0854cfa042199d1e9940bcf5692f0c5d414cacd648fc34b7"
+    },
+    "summarize-corrected-expanded-evaluation.py": {
+      "bytes": 6673,
+      "sha256": "c0de2b868d7271074363b21c2a632b9faeb17b10cb3534febe6dfaad4a31d83b"
+    }
+  },
+  "audit": {
+    "reviewed": 2000,
+    "flagged": 411,
+    "no_issue_detected": 1589
+  },
+  "corrections": {
+    "reading_rows": 228,
+    "reference_rows": 5,
+    "unresolved_rows": 218,
+    "no_outstanding_findings": 1782
+  },
+  "note": "Frozen evidence of the completed evaluation; generator improvements and retraining are pending."
+}
