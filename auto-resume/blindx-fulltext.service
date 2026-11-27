@@ -1,0 +1,13 @@
+[Unit]
+Description=BlindX RTX 5090 training and automatic checkpoint recovery
+StartLimitIntervalSec=0
+[Service]
+WorkingDirectory=%h/BlindX/aimax-133858d
+Environment=HF_HUB_CACHE=%h/BlindX/aimax-133858d/hf-hub HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+ExecStart=/usr/bin/python3 -u %h/BlindX/aimax-133858d/auto-resume/supervise.py
+Restart=always
+RestartSec=60
+RestartPreventExitStatus=42
+SuccessExitStatus=42
+[Install]
+WantedBy=default.target
