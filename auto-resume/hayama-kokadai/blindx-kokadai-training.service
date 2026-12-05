@@ -1,0 +1,14 @@
+[Unit]
+Description=BlindX Kokadai training with checkpoint recovery
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+WorkingDirectory=%h/BlindX-kokadai-ep7-resume
+ExecCondition=/usr/bin/test ! -f %h/BlindX-kokadai-ep7-resume/training-completed-ep30
+ExecStart=/usr/bin/python3 -u %h/BlindX-kokadai-ep7-resume/supervise-training.py
+Restart=always
+RestartSec=30s
+StandardOutput=append:%h/BlindX-kokadai-ep7-resume/supervisor.log
+StandardError=inherit
+[Install]
+WantedBy=default.target
