@@ -44,9 +44,6 @@ BlindX_LMをカレントディレクトリにし、以下のようにコマン�
 
 https://ime.blindx.jp/public-stallers/STANDARD-V1.htmlin
 
-## 注意点
-- データセットファイルや、訓練済モデル等は、サイズが大きいためアップロードしない。
-
 ## ライセンスについて
 LICENSE.txt を参照下さい
 
